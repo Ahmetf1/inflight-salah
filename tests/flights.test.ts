@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bearing, between, distanceKm, MAKKAH, move, type LatLon } from '../src/engine/geo'
-import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, type Leg, type Plan, type Seen } from '../src/engine/path'
+import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Plan } from '../src/engine/path'
 import { qiblaFrom } from '../src/engine/qibla'
 import { MIN } from '../src/engine/sun'
 import { prayersOf, segmentAt, timeline } from '../src/engine/timeline'
@@ -179,13 +179,13 @@ describe('prayer times along a moving flight', () => {
       while (i < legs.length - 1 && d > legs[i]) d -= legs[i++]
       return between(stops[i], stops[i + 1], Math.min(1, d / legs[i]))
     }
-    const trail: Seen[] = []
+    const trail: Fix[] = []
     const shown: { now: ReturnType<typeof segmentAt> & {}; at: LatLon; minute: number }[] = []
     for (let m = 30; m < minutes - 20; m += 30) {
-      const seen = { utc: p.takeoff + m * MIN, at: real(m) }
-      const path = buildPath({ ...p, confirmed: true, fix: { ...seen, source: 'gps' }, trail: [...trail] })
-      for (const x of trail) expect(distanceKm(positionAt(path, x.utc), x.at)).toBeLessThan(20)
-      shown.push({ now: segmentAt(timeline(path), seen.utc)!, at: seen.at, minute: m })
+      const seen: Fix = { utc: p.takeoff + m * MIN, source: 'gps', at: real(m) }
+      const path = buildPath({ ...p, confirmed: true, fix: seen, trail: [...trail] })
+      for (const x of trail) expect(distanceKm(positionAt(path, x.utc), x.at!)).toBeLessThan(20)
+      shown.push({ now: segmentAt(timeline(path), seen.utc)!, at: real(m), minute: m })
       trail.push(seen)
     }
     return shown
@@ -248,6 +248,26 @@ describe('prayer times along a moving flight', () => {
       }
   })
 
+  it('says a time may not have begun yet only as long as a path beside the expected one has not reached it', () => {
+    let [began, ended] = [0, 0]
+    for (const [a, b, minutes] of [['IST', 'JFK', 640], ['LHR', 'SFO', 660], ['JFK', 'IST', 570]] as const)
+      for (let d = 0; d < 365; d += 40)
+        for (const h of [5, 13, 21]) {
+          const p = { ...plan(a, b, new Date(Date.UTC(2027, 0, 1 + d, h)).toISOString(), minutes), confirmed: true }
+          for (const s of run(p).segments) {
+            if (s.late !== null) began++
+            if (s.still !== null) ended++
+            if (s.late !== null) expect(s.late, `${a}-${b} ${d} ${h} ${s.phase}`).toBeGreaterThan(s.start)
+            if (s.still !== null) expect([s.phase === 'sunset' || s.phase === 'forenoon', s.still > s.start]).toEqual([true, true])
+          }
+          // With a position from just now there is nothing to doubt for longer than a few minutes.
+          const utc = p.takeoff + 400 * MIN
+          const now = segmentAt(run({ ...p, fix: { utc, source: 'gps', at: positionAt(buildPath(p), utc) } }).segments, utc)!
+          if (now.start < utc - 60 * MIN) expect((now.late ?? 0) - utc, `${a}-${b} ${d} ${h} ${now.phase}`).toBeLessThan(15 * MIN)
+        }
+    expect([began > 20, ended > 10]).toEqual([true, true])
+  })
+
   it('never returns a missing time anywhere on Earth, any time of year', () => {
     for (let lat = -90; lat <= 90; lat += 3)
       for (let lon = -180; lon <= 180; lon += 45)
@@ -272,9 +292,9 @@ describe('corrections', () => {
   })
 
   it('keeps to the way the plane has come, without a position it cannot have come from', () => {
-    const seen = (m: number, at: LatLon): Seen => ({ utc: base.takeoff + m * MIN, at })
+    const seen = (m: number, at: LatLon): Fix & { at: LatLon } => ({ utc: base.takeoff + m * MIN, source: 'seatmap', at })
     const trail = [seen(100, [50, 15]), seen(200, [58, -5]), seen(290, [58, 28])]
-    const path = buildPath({ ...base, trail, fix: { ...seen(300, [62, -25]), source: 'gps' } })
+    const path = buildPath({ ...base, trail, fix: seen(300, [62, -25]) })
     for (const p of trail.slice(0, 2)) expect(distanceKm(positionAt(path, p.utc), p.at)).toBeLessThan(5)
     // East was entered instead of West.
     expect(distanceKm(positionAt(path, trail[2].utc), trail[2].at)).toBeGreaterThan(1000)
@@ -284,6 +304,36 @@ describe('corrections', () => {
     expect(errorAt(later, trail[1].utc)).toBeLessThan(30)
     expect((later.landing - base.takeoff) / MIN).toBe(640)
     for (const x of [path, later]) x.points.slice(1).forEach((p, i) => expect(distanceKm(p, x.points[i])).toBeLessThan(25))
+  })
+
+  it('a mistyped position does not count once it is corrected', () => {
+    const p = { ...base, confirmed: true }
+    const plain = buildPath(p)
+    const right = (m: number) => positionAt(plain, p.takeoff + m * MIN)
+    const typed = (m: number, at: LatLon): Fix => ({ utc: p.takeoff + m * MIN, source: 'seatmap', at })
+    const left = (m: number): Fix => ({ utc: p.takeoff + m * MIN, source: 'remaining', remaining: 640 - m })
+    const [lat, lon] = right(240)
+    for (const wrong of [[lat, -lon], [lat - 5, lon], [lat, lon + 10], [lat, lon - 10]] as LatLon[]) {
+      const slip = typed(240, wrong)
+      for (const [name, x] of Object.entries({
+        'right two minutes later': buildPath({ ...p, trail: [slip], fix: typed(242, right(242)) }),
+        'then two more': buildPath({ ...p, trail: [slip, typed(242, right(242)), typed(300, right(300))], fix: typed(400, right(400)) }),
+        'then the time left': buildPath({ ...p, trail: [slip, typed(242, right(242))], fix: left(300) }),
+      }))
+        for (const m of [60, 200, 240, 300, 500]) expect(distanceKm(positionAt(x, p.takeoff + m * MIN), right(m)), `${wrong} ${name} ${m}`).toBeLessThan(150)
+    }
+    // East instead of West, and then only the time left: the plane could never get there in time.
+    const later = right(330)
+    const x = buildPath({ ...p, trail: [typed(330, [later[0], -later[1]])], fix: left(333) })
+    expect([x.start, x.known]).toEqual([p.takeoff, []])
+  })
+
+  it('goes straight between two positions, also where the route bends there', () => {
+    const p = plan('SIN', 'EWR', '2027-04-10T04:00Z', guessMinutes(A.SIN, A.EWR))
+    const typed = (m: number, at: LatLon): Fix => ({ utc: p.takeoff + m * MIN, source: 'seatmap', at })
+    const path = buildPath({ ...p, confirmed: true, trail: [typed(600, [58, -170]), typed(640, [60, -160])], fix: typed(660, [60, -155]) })
+    for (let i = 601; i <= 660; i++) expect(distanceKm(path.points[i], path.points[i - 1])).toBeLessThan(25)
+    expect(Math.abs(trackAt(path, p.takeoff + 655 * MIN) - 90)).toBeLessThan(25)
   })
 
   it('a position from GPS is just as exact in the second half of a minute', () => {

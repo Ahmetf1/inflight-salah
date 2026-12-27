@@ -25,7 +25,7 @@ export interface Fix {
 }
 
 /** Where the plane was at some moment. */
-export interface Seen {
+interface Seen {
   utc: number
   at: LatLon
 }
@@ -39,8 +39,8 @@ export interface Plan {
   minutes: number
   route: Route
   fix?: Fix
-  /** Positions from before the last correction, oldest first. The path passes through them. */
-  trail?: Seen[]
+  /** Corrections from before the last one, oldest first. The path passes through the positions that fit together. */
+  trail?: Fix[]
   /** Where the destination changed, when the route contains such a turn. */
   turn?: Turn
 }
@@ -62,7 +62,7 @@ export interface Leg {
   minutes: number
   route: Route
   fix?: Fix
-  trail?: Seen[]
+  trail?: Fix[]
   turn?: { utc: number; before: Leg }
 }
 
@@ -96,8 +96,16 @@ const KM_PER_MINUTE = 14
 // No airliner is faster than this over a whole flight, so it gives the latest possible take-off.
 const FASTEST_KM_PER_MINUTE = 19
 const CLIMB_MINUTES = 4
+// For the rest of a flight, wind makes a plane this much faster or slower than its average speed at most,
+// apart from some time in a holding pattern.
+const [SLOWEST, FASTEST] = [0.6, 1.25]
+const HOLDING_KM = 500
 // Planes hardly ever leave this early, so a position that needs it belongs to another flight.
 const EARLY = 30 * MIN
+// A take-off time from the passenger, or a position from the seat screen, may be off by this much.
+const ROUNDING_KM = 200
+// Between two positions this close in time the plane flew straight.
+const STRAIGHT_MINUTES = 60
 
 export function directRoute(from: LatLon, to: LatLon): Route {
   const n = 120
@@ -137,9 +145,9 @@ export function routeAt(route: Route, f: number): LatLon {
   return between([a.lat, a.lon], [b.lat, b.lon], x)
 }
 
-/** Length in km of the route after a share of the time. */
-function lengthKm(route: Route, from: number): number {
-  const points = route.points.filter((p) => p.f >= from)
+/** Length in km of the route between two shares of the time. */
+function lengthKm(route: Route, from: number, to = 1): number {
+  const points = route.points.filter((p) => p.f >= from && p.f <= to)
   return points.reduce((sum, p, i) => (i ? sum + distanceKm([points[i - 1].lat, points[i - 1].lon], [p.lat, p.lon]) : 0), 0)
 }
 
@@ -178,31 +186,54 @@ function nearestShare(route: Route, at: LatLon, least: number): number {
   return share
 }
 
-/** Value at `x` on a line through points sorted by their first number. */
-function along<T>(points: [number, T][], x: number, mix: (a: T, b: T, share: number) => T): T {
-  let i = 1
-  while (i < points.length - 1 && points[i][0] <= x) i++
-  const [[a, p], [b, q]] = [points[i - 1], points[i]]
-  return mix(p, q, b === a ? 1 : Math.max(0, Math.min(1, (x - a) / (b - a))))
+/** A confirmed position: the minute of the flight and, once needed, the nearest share of the route. */
+interface Place { i: number; at: LatLon; f?: number }
+
+/** The latest moment at which a plane seen at this position can have taken off. */
+const latestTakeoff = (from: LatLon, p: Seen) => p.utc - Math.round(distanceKm(from, p.at) / FASTEST_KM_PER_MINUTE + CLIMB_MINUTES) * MIN
+
+/**
+ * The earlier positions that one plane can have flown through on its way to the last correction, oldest first.
+ * A mistyped position does not fit the ones around it, so the longest run that fits is taken.
+ */
+function credible(plan: Plan, takeoff: number, fix: Fix): Seen[] {
+  const minutes = (a: Seen | Fix, b: Seen | Fix) => (b.utc - a.utc) / MIN
+  const earliest = plan.turn ? takeoff + plan.turn.at * MIN : takeoff
+  const seen = (plan.trail ?? []).filter((p): p is Fix & Seen => !!p.at && p.utc > earliest && p.utc < fix.utc)
+  const canReach = (a: Seen, b: Seen) => distanceKm(a.at, b.at) <= FASTEST_KM_PER_MINUTE * (minutes(a, b) + 1)
+  const canStart = (p: Seen) =>
+    !!plan.turn || (plan.confirmed ? distanceKm(plan.from, p.at) <= FASTEST_KM_PER_MINUTE * ((p.utc - takeoff) / MIN) + ROUNDING_KM : latestTakeoff(plan.from, p) >= takeoff - EARLY)
+  const from = plan.turn ? plan.turn.at / plan.minutes : 0
+  const average = lengthKm(plan.route, from) / (plan.minutes * (1 - from))
+  const canEnd = (p: Seen) => {
+    if (fix.at) return canReach(p, { utc: fix.utc, at: fix.at })
+    const [km, left] = [distanceKm(p.at, plan.to), minutes(p, fix) + (fix.remaining ?? 0)]
+    return km <= FASTEST * average * left + ROUNDING_KM && km >= SLOWEST * average * left - HOLDING_KM
+  }
+  const runs: Seen[][] = []
+  let best: Seen[] = []
+  seen.forEach((p, i) => {
+    let run: Seen[] | undefined = canStart(p) ? [] : undefined
+    for (let j = 0; j < i; j++) if (runs[j].length && runs[j].length >= (run?.length ?? 0) && canReach(seen[j], p)) run = runs[j]
+    runs.push(run ? [...run, p] : [])
+    if (runs[i].length >= best.length && canEnd(p)) best = runs[i]
+  })
+  return best
 }
-const mixNumber = (a: number, b: number, w: number) => a + (b - a) * w
-const mixVec = (a: Vec, b: Vec, w: number): Vec => [mixNumber(a[0], b[0], w), mixNumber(a[1], b[1], w), mixNumber(a[2], b[2], w)]
 
 export function buildPath(plan: Plan): Path {
   const { route, minutes, turn } = plan
   let { takeoff, fix } = plan
-  const trail = (plan.trail ?? []).filter((p) => p.utc > takeoff)
   // After a change of destination the route may pass the same place twice, so look only at the new part.
   const from = turn ? turn.at / minutes : 0
   const span = minutes * (1 - from)
   const slip = SLIP[route.kind]
   const errorKm = Math.max(ERROR_LEAST_KM, ERROR_SHARE[route.kind] * lengthKm(route, from))
-  if (fix && !turn) {
+  if (fix?.at && !turn) {
     // A plane that is already this far away took off earlier than we thought.
-    const latest = (p: Seen) => p.utc - Math.round(distanceKm(plan.from, p.at) / FASTEST_KM_PER_MINUTE + CLIMB_MINUTES) * MIN
-    const here = fix.at && latest({ utc: fix.utc, at: fix.at })
-    if (here !== undefined && fix.utc <= takeoff && here < takeoff - EARLY) fix = undefined
-    else takeoff = Math.min(takeoff, here ?? Infinity, ...trail.map(latest))
+    const latest = latestTakeoff(plan.from, { utc: fix.utc, at: fix.at })
+    if (fix.utc <= takeoff && latest < takeoff - EARLY) fix = undefined
+    else takeoff = Math.min(takeoff, latest)
   }
   if (!fix || fix.utc <= takeoff) {
     const n = Math.max(1, Math.round(minutes))
@@ -210,49 +241,64 @@ export function buildPath(plan: Plan): Path {
     return { start: takeoff, landing: takeoff + n * MIN, points, known: [], errorKm, span, slip: turn?.slip ?? slip, slipFrom: turn?.slipFrom ?? 0, turn, corrected: false }
   }
 
-  // The confirmed positions, newest first. An older one that the plane cannot have come from was wrong.
+  const earlier = credible(plan, takeoff, fix)
+  if (!turn && !plan.confirmed) takeoff = Math.min(takeoff, ...earlier.map((p) => latestTakeoff(plan.from, p)))
   const minute = (utc: number) => Math.max(1, Math.floor((utc - takeoff) / MIN))
   const flown = fix.at ? minute(fix.utc) : Math.max(1, Math.round((fix.utc - takeoff) / MIN))
-  const places: { i: number; at: LatLon }[] = fix.at ? [{ i: flown, at: fix.at }] : []
-  for (const p of trail.toReversed()) {
-    const [i, next] = [minute(p.utc), places.at(-1)]
-    if (i <= (turn?.at ?? 0) || i >= (next?.i ?? flown)) continue
-    if (!next || distanceKm(p.at, next.at) < FASTEST_KM_PER_MINUTE * (next.i - i + 1)) places.push({ i, at: p.at })
-  }
-  places.reverse()
+  const places = earlier.map((p): Place => ({ i: minute(p.utc), at: p.at })).filter((p, n, all) => p.i > (turn?.at ?? 0) && p.i < (all[n + 1]?.i ?? flown))
+  if (fix.at) places.push({ i: flown, at: fix.at })
+  const last = places.at(-1)
 
-  // Find how far along the route each of them is, and carry its offset from the route on to the next one.
-  // After the last one the offset fades to nothing at the destination.
+  // Where the plane is on its way along the route, and how far beside it.
+  const beside = (f: number, at: LatLon): Vec => {
+    const [r, p] = [toVec(routeAt(route, f)), toVec(at)]
+    return [p[0] - r[0], p[1] - r[1], p[2] - r[2]]
+  }
+  // The route from one share of the time to another, with the offset at both ends spread between them.
+  const points: LatLon[] = []
+  const follow = (to: number, [f0, f1]: [number, number], [a, b]: [Vec, Vec], begin = 0) => {
+    for (let i = points.length; i <= to; i++) {
+      const x = to === begin ? 1 : (i - begin) / (to - begin)
+      const r = toVec(routeAt(route, f0 + (f1 - f0) * x))
+      points.push(fromVec([r[0] + a[0] + (b[0] - a[0]) * x, r[1] + a[1] + (b[1] - a[1]) * x, r[2] + a[2] + (b[2] - a[2]) * x]))
+    }
+  }
+  const none: Vec = [0, 0, 0]
+  const shareOf = (p: Place) => (p.f ??= nearestShare(route, p.at, from))
   // The moment of a turn is known, so only the parts before and after it are stretched.
   const turned = turn ? Math.min(turn.at, (places[0]?.i ?? flown) - 1) : 0
-  const shares: [number, number][] = [[0, 0], [turned, from]]
-  const offsets: [number, Vec][] = [[0, [0, 0, 0]]]
-  let share = from
-  for (const { i, at } of places) {
-    share = nearestShare(route, at, share)
-    const [r, p] = [toVec(routeAt(route, share)), toVec(at)]
-    shares.push([i, share])
-    offsets.push([i, [p[0] - r[0], p[1] - r[1], p[2] - r[2]]])
+  if (turned) follow(turned, [0, from], [none, none])
+  let before: Place = { i: turned, at: routeAt(route, from), f: from }
+  for (const p of places) {
+    const close = before.i > turned && p.i - before.i <= STRAIGHT_MINUTES
+    const [f0, f1] = close ? [0, 0] : [shareOf(before), shareOf(p)]
+    // A stretch of the route that is much longer than the way between the two places is not the way the plane took.
+    if (close || f1 < f0 || lengthKm(route, f0, f1) > distanceKm(before.at, p.at) * 1.2 + 100)
+      for (let i = points.length; i <= p.i; i++) points.push(between(before.at, p.at, p.i === before.i ? 1 : (i - before.i) / (p.i - before.i)))
+    else follow(p.i, [f0, f1], [beside(f0, before.at), beside(f1, p.at)], before.i)
+    before = p
   }
+  const share = last ? shareOf(last) : from
+
+  // After the last known place the offset fades to nothing at the destination.
+  const offset = last ? beside(share, last.at) : none
   let left: number
   if (fix.at) {
     // Today's approach can come from another side, where the nearest point of the route is the airport itself.
     const km = distanceKm(fix.at, plan.to)
-    left = Math.max(km > 20 ? km / KM_PER_MINUTE + 5 : 1, (1 - share) * minutes)
+    left = Math.max(1, Math.round(Math.max(km > 20 ? km / KM_PER_MINUTE + 5 : 1, (1 - share) * minutes)))
+    follow(flown + left, [share, 1], [offset, none], flown)
   } else {
-    left = fix.remaining ?? 0
-    const since = flown - (places.at(-1)?.i ?? turned)
+    left = Math.max(1, Math.round(fix.remaining ?? 0))
+    const since = flown - before.i
     const byClock = share + ((1 - share) * since) / Math.max(1, since + left)
     // Without a confirmed take-off the plane may have left late, so meet the planned length halfway.
-    shares.push([flown, plan.confirmed || places.length ? byClock : (byClock + Math.max(from, 1 - left / minutes)) / 2])
+    const now = plan.confirmed || last ? byClock : (byClock + Math.max(from, 1 - left / minutes)) / 2
+    const half = left / Math.max(1, since + left)
+    const here: Vec = [offset[0] * half, offset[1] * half, offset[2] * half]
+    follow(flown, [share, now], [offset, here], before.i)
+    follow(flown + left, [now, 1], [here, none], flown)
   }
-  left = Math.max(1, Math.round(left))
-  shares.push([flown + left, 1])
-  offsets.push([flown + left, [0, 0, 0]])
-  const points = Array.from({ length: flown + left + 1 }, (_, i) => {
-    const [r, off] = [toVec(routeAt(route, along(shares, i, mixNumber))), along(offsets, i, mixVec)]
-    return fromVec([r[0] + off[0], r[1] + off[1], r[2] + off[2]])
-  })
   return {
     start: takeoff,
     landing: takeoff + (flown + left) * MIN,
@@ -263,7 +309,7 @@ export function buildPath(plan: Plan): Path {
     span,
     slip: fix.at ? slip : SLIP_TIMED,
     slipFrom: flown,
-    turn: places.length ? undefined : turn && { ...turn, at: turned },
+    turn: last ? undefined : turn && { ...turn, at: turned },
     corrected: true,
   }
 }

@@ -92,7 +92,7 @@ Checked against a year of Diyanet's published tables:
 | The route flown | A daily job collects the latest track. |
 | A flight saved days ago | Refreshed whenever the site is online. Shows its age and asks for a refresh before boarding. |
 | Late departure | Everything recalculates from the actual take-off time. |
-| Several positions in one flight | Earlier positions are kept, about ten minutes apart, and the path passes through them. So the site knows which way the plane has come and counts the days along it. One that the plane cannot have come from is left out. |
+| Several positions in one flight | Earlier corrections are kept (GPS readings about ten minutes apart), and the path passes through the positions that one plane can have flown through. So the site knows which way the plane has come and counts the days along it. A mistyped position does not fit the others and is left out. The passenger can also undo the last correction, and is asked first when a position is far from the expected one. |
 | Passing close to the North Pole | On which side it passes decides whether the next day comes. Where the position error leaves both open, the prayer after it counts as new: one prayed twice does less harm than one missed. A position from after the pole settles it. |
 | A position from before the planned take-off | Used only if the plane can have left at most 30 minutes early. Otherwise it belongs to another flight. The take-off question stays at the top. |
 | Diversion or reroute in the air | The passenger chooses the new destination. The change is kept as a moment, so a take-off time corrected later moves the turn to the right place. The position error from before the change stays until a new position is entered. |

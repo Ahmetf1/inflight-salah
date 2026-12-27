@@ -27,15 +27,17 @@
     if (here.endEstimated && (here.phase === 'maghrib' || here.phase === 'isha')) return ours ? R.ownEstimate : R.endEstimated(t().phase[here.phase])
     return ''
   })
-  const maghribSoon = $derived(next?.phase === 'maghrib' && next.start - flight.at <= 10 * MIN)
+  const maghribSoon = $derived(next?.phase === 'maghrib' && next.startRange[1] - flight.at <= 10 * MIN)
   // The first moment from now on at which this time may be over, if the plane is a little off its route.
   const first = $derived(now?.breaks.find(([, back]) => back > flight.at)?.[0] ?? null)
   // While planning, a small difference is only noise.
   const early = $derived(first && now && (!waiting || now.end - first >= 30 * MIN) ? first : null)
   const lasts = $derived(!!now && now.end >= path.landing)
   // This time began during the flight, but a plane that is a little off its route may not have reached it yet.
-  const latest = $derived(now && now.start > path.start && now.startRange[1] - flight.at >= 10 * MIN ? clock(now.startRange[1]) : '')
-  const doubt = $derived(!!now && now.start > path.start && (!!latest || now.uncertain))
+  const doubt = $derived(!!now?.late && now.late - flight.at >= 10 * MIN)
+  const latest = $derived(doubt && Number.isFinite(now!.late) ? clock(now!.late!) : '')
+  // Likewise, the prayer before this time may still be in.
+  const still = $derived(now?.still && now.still - flight.at >= 10 * MIN ? clock(now.still) : '')
   const R = $derived(t().relig)
 </script>
 
@@ -62,9 +64,9 @@
 
     <div class="body">
       {#if waiting}{''}
-      {:else if now.phase === 'sunset'}<p>{doubt ? R.asrMayHaveEnded(latest) : R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : doubt ? '' : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
+      {:else if now.phase === 'sunset'}<p>{still ? R.asrMayHaveEnded(still) : R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : still ? '' : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
       {:else if isPrayer(now.phase)}<p>{doubt ? R.mayHaveBegun(now.both, latest) : now.both ? R.begunBoth : R.begun}</p>
-      {:else}<p>{R.none}</p>{/if}
+      {:else}<p>{still ? R.fajrMayHaveEnded(still) : R.none}</p>{/if}
       {#if isPrayer(now.phase)}
         <p class="end">
           {#if lasts && early && early <= flight.at && !waiting}{t().mayHaveEndedOr}

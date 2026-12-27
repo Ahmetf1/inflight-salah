@@ -20,11 +20,10 @@
   const north = $derived(ns ?? (place[0] >= 0 ? 'N' : 'S'))
   const east = $derived(ew ?? (place[1] >= 0 ? 'E' : 'W'))
   let far = $state<{ fix: Fix; km: number } | null>(null)
+  const undoable = $derived(!!flight.fix && flight.fix.source !== 'gps')
   let done = $state(false)
   let error = $state<'badTime' | 'badPosition' | null>(null)
   let other = $state<Airport | null>(null)
-
-  const FAR_KM = 700
 
   function apply(fix: Fix) {
     flight.setFix(fix)
@@ -45,9 +44,9 @@
     if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return void (error = 'badPosition')
     const at: [number, number] = [Math.abs(lat) * (north === 'N' ? 1 : -1), Math.abs(lon) * (east === 'E' ? 1 : -1)]
     const fix: Fix = { utc: Date.now(), source: 'seatmap', at }
-    const km = flight.distanceFromRoute(at)
+    const km = flight.tooFar(at)
     error = null
-    if (km > FAR_KM) far = { fix, km }
+    if (km) far = { fix, km }
     else apply(fix)
   }
 
@@ -76,13 +75,15 @@
         const at: [number, number] = [c.latitude, c.longitude]
         const away = Math.min(distanceKm(at, flight.from!.at), distanceKm(at, flight.to!.at)) > 100
         const flying = (c.speed ?? 0) > 70 || (c.altitude ?? 0) > 5000 || (c.speed === null && c.altitude === null && away && inAir)
+        // A phone first reports the last place it knew, which may be hours old.
+        const old = Date.now() - timestamp > 2 * MIN
         if (!flying) {
-          if (distanceKm(at, flight.from!.at) < AIRPORT_KM) flight.notLeftYet()
+          if (!old && c.accuracy < 1000 && distanceKm(at, flight.from!.at) < AIRPORT_KM) flight.notLeftYet()
           return void (gps = 'gpsGround')
         }
         if (c.accuracy > ROUGH_M) return void (gps = 'gpsRough')
         gps = { up: c.altitude, speed: c.speed }
-        if (Date.now() - timestamp > 2 * MIN || Date.now() - lastUsed < 30_000) return
+        if (old || Date.now() - lastUsed < 30_000) return
         lastUsed = Date.now()
         // Keep the timeline where the passenger left it while new readings arrive.
         const chosen = flight.chosen
@@ -111,6 +112,7 @@
   <div>
     <h2>{t().position}</h2>
     <p class="small soft">{t().source[flight.fix?.source ?? (flight.fixedBefore ? 'before' : 'none')]}{#if flight.fix}, {t().ago(span(flight.now - flight.fix.utc))}{/if}.</p>
+    {#if undoable}<button class="link small" onclick={() => { flight.undoFix(); done = false }}>{t().undoFix}</button>{/if}
   </div>
 
   <div class="gps">

@@ -1,5 +1,5 @@
 import { distanceKm, type LatLon } from '../engine/geo'
-import { errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Path, type Route, type Seen } from '../engine/path'
+import { errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Path, type Route } from '../engine/path'
 import { DAY, MIN } from '../engine/sun'
 import { prayersOf, timeline, type Prayer, type Segment } from '../engine/timeline'
 import { read, write } from '../storage'
@@ -13,8 +13,8 @@ interface SavedLeg {
   minutes: number
   route: Route
   fix?: Fix
-  /** Positions from before `fix`, oldest first. */
-  trail?: Seen[]
+  /** Corrections from before `fix`, oldest first. */
+  trail?: Fix[]
   turn?: { utc: number; before: SavedLeg }
 }
 
@@ -39,7 +39,7 @@ const TAXI_OUT = 18
 const TAXI_IN = 10
 // How long after the expected landing the plane may still be in the air.
 const LATE = 6 * 60 * MIN
-// Earlier positions are kept this far apart, which is enough to know the way the plane has come.
+// Earlier GPS positions are kept this far apart, which is enough to know the way the plane has come.
 const TRAIL_GAP = 10 * MIN
 
 function parse(text: string | null): Saved | null {
@@ -111,10 +111,13 @@ class FlightStore {
     const text = read(KEY)
     if (text === this.#text) return
     this.#text = text
+    this.now = Date.now()
     this.saved = parse(text)
   }
 
   #write(next: Saved | null) {
+    // A take-off "just now" must not lie ahead of the last tick of the clock.
+    this.now = Date.now()
     this.saved = next
     write(KEY, next && JSON.stringify(next))
     this.#text = read(KEY)
@@ -163,21 +166,37 @@ class FlightStore {
   setFix(fix: Fix) {
     const s = this.saved
     if (!s) return
-    const [old, trail] = [this.fix, s.trail ?? []]
-    const keep = old?.at && old.utc - (trail.at(-1)?.utc ?? 0) >= TRAIL_GAP
-    this.#write({ ...s, fix, trail: keep ? [...trail, { utc: old.utc, at: old.at! }] : trail })
+    let trail = s.trail ?? []
+    if (this.fix) {
+      const [a, b] = trail.slice(-2)
+      const dense = a?.source === 'gps' && b?.source === 'gps' && b.utc - a.utc < TRAIL_GAP
+      trail = [...(dense ? trail.slice(0, -1) : trail), this.fix]
+    }
+    this.#write({ ...s, fix, trail })
     this.chosen = null
   }
 
-  /** GPS shows the phone standing still at the departure airport, so an earlier position came from another flight. */
-  notLeftYet() {
+  /** Goes back to the correction before this one. */
+  undoFix() {
     const s = this.saved
-    if (s?.fix && !s.turn) this.#write({ ...s, fix: undefined, trail: undefined })
+    if (!s) return
+    const old = s.trail?.at(-1)
+    this.#write({ ...s, fix: old && { ...old, source: old.source ?? 'seatmap' }, trail: s.trail?.slice(0, -1) })
+    this.chosen = null
   }
 
-  /** How far a position is from the route. A plane that is only late is still close to it. */
-  distanceFromRoute(at: LatLon): number {
-    return Math.min(...(this.path?.points ?? []).map((p) => distanceKm(p, at)))
+  /** GPS shows the phone at the departure airport, so a position from before the planned take-off came from another flight. */
+  notLeftYet() {
+    const s = this.saved
+    if (s?.fix && !s.turn && s.fix.utc <= s.planned) this.#write({ ...s, fix: undefined, trail: undefined })
+  }
+
+  /** How far a position is from the expected one in km, if that is more than a different route or a delay explains. */
+  tooFar(at: LatLon): number | null {
+    if (!this.path) return null
+    const beside = Math.min(...this.path.points.map((p) => distanceKm(p, at)))
+    const km = distanceKm(positionAt(this.path, this.now), at)
+    return beside > (this.saved!.route.kind === 'track' ? 450 : 700) || km > (this.timed ? 1200 : 2200) ? km : null
   }
 
   divert(to: Airport) {

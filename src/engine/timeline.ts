@@ -14,6 +14,10 @@ export interface Segment {
   endRange: [number, number]
   /** When this time is not in if the plane is a little off the expected route, although it is in on the route itself. */
   breaks: [number, number][]
+  /** On a path a little off the expected one this time may not be in before this moment. Infinity: not at all. */
+  late: number | null
+  /** After Asr or Fajr has ended here: until when it may still be in on such a path. */
+  still: number | null
   /** How many times this same prayer, of the same day, has already come in, before or during this flight. */
   nth: number
   /** The day the prayer belongs to, counted along the flight so that the date line does not change it. */
@@ -182,13 +186,27 @@ export function timeline(path: Path): Segment[] {
       o.slice(0, -1).filter((x) => same(x, s) && x.end > s.start && x.end < s.end)
         .map((x): [number, number] => [x.end, Math.min(s.end, o.find((y) => same(y, s) && y.start > x.end)?.start ?? s.end)]))
       .filter(([a, b]) => b - a >= BREAK).sort((x, y) => x[0] - y[0])
+    // What such a path says about the moment at which this time begins here.
+    let [late, still]: [number | null, number | null] = [null, null]
+    if (s.start > path.start)
+      for (const o of others) {
+        const k = o.findIndex((x) => x.start <= s.start && x.end > s.start)
+        if (k < 0 || o[k].phase === s.phase) continue
+        const next = o.slice(k).find((x) => x.phase === s.phase)
+        const ended = o.slice(0, k).findLast((x) => same(x, s))
+        // There it may also have come and gone already.
+        if (ended && s.start - ended.end < (next?.start ?? Infinity) - s.start) breaks.unshift([s.start, Math.min(s.end, next?.start ?? s.end)])
+        else late = Math.max(late ?? 0, next && next.start < s.end ? next.start : Infinity)
+        const ending = s.phase === 'sunset' ? 'asr' : s.phase === 'forenoon' ? 'fajr' : null
+        if (o[k].phase === ending && main[i - 1].phase === ending) still = Math.max(still ?? 0, o[k].end)
+      }
     // Nothing begins before the time ahead of it, and a prayer that comes round again not before it had ended.
     const before = main.slice(0, i).findLast((m) => same(m, s))
     out.push({
       phase: s.phase, start: s.start, end: s.end, nth: s.nth, day: s.day, both: s.both, estimated: s.estimated, endEstimated: s.endEstimated,
       startRange: [Math.max(starts.low, out[i - 1]?.startRange[0] ?? path.start, before?.end ?? 0), starts.high],
       endRange: [Math.max(ends.low, s.start), ends.high],
-      breaks,
+      breaks, late, still,
       uncertain: starts.found < others.length,
       at: positionAt(path, s.start),
     })
