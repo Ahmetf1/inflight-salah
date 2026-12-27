@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     svelte(),
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       manifest: {
         name: 'Salah in flight',
         short_name: 'Salah in flight',
@@ -24,7 +24,6 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
         maximumFileSizeToCacheInBytes: 4_000_000,
         navigateFallbackDenylist: [/\/tracks\//, /licences\.txt$/],
-        clientsClaim: true,
       },
     }),
   ],

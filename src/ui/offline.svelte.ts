@@ -4,7 +4,7 @@ type Status = 'preparing' | 'ready' | 'notReady' | 'unsupported'
 export const offline = $state<{ status: Status }>({ status: 'serviceWorker' in navigator ? 'preparing' : 'unsupported' })
 
 // The largest things the site needs in the air. All must really be in storage before we say it is ready.
-const NEEDED = ['index.html', 'globe/day.webp', 'globe/night.webp']
+const NEEDED = ['globe/day.webp', 'globe/night.webp']
 const PATIENCE = 60_000
 
 async function check(): Promise<boolean> {
@@ -15,14 +15,13 @@ async function check(): Promise<boolean> {
     return false
   }
   if (!reg.active) return false
-  // Only our own files. The host may add scripts to the page that are not needed and never saved.
-  const own = new URL('assets/', document.baseURI).href
-  const scripts = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[rel=stylesheet]')]
-    .map((e) => ('src' in e ? e.src : e.href))
-    .filter((u) => u.startsWith(own))
-  const urls = [...NEEDED.map((n) => new URL(n, document.baseURI).href), ...scripts]
-  const found = await Promise.all(urls.map((u) => caches.match(u, { ignoreSearch: true })))
-  return found.every((r) => r?.ok)
+  // Everything the saved page itself loads, which after an update can differ from the page now open.
+  const saved = (url: string) => caches.match(new URL(url, document.baseURI).href, { ignoreSearch: true, ignoreVary: true })
+  const html = await (await saved('index.html'))?.text()
+  if (!html) return false
+  const assets = [...html.matchAll(/(?:src|href)="([^"]*\/assets\/[^"]+)"/g)].map((m) => m[1])
+  const found = await Promise.all([...NEEDED, ...assets].map(saved))
+  return assets.length > 0 && found.every((r) => r?.ok)
 }
 
 export async function prepareOffline() {
@@ -31,10 +30,11 @@ export async function prepareOffline() {
     offline.status = 'notReady'
     return
   }
-  // A new version reloads the page only if nobody has started using it. Otherwise it waits for the next visit.
+  // A new version takes over at once, so nobody stays on an old one. The open page reloads only if
+  // nobody has started using it. Otherwise it carries on, and the next visit opens the new version.
   let touched = false
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => (touched = true), { once: true, capture: true })
-  const update = registerSW({ immediate: true, onNeedRefresh: () => void (touched || update(true)) })
+  registerSW({ immediate: true, onNeedReload: () => void (touched || location.reload()) })
 
   const start = Date.now()
   while (!(await check().catch(() => false))) {
