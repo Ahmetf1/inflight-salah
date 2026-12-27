@@ -38,11 +38,14 @@ time, .num { font-variant-numeric: tabular-nums; }
 .link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 .link:hover { color: var(--text); }
 
-.field { display: grid; gap: 6px; min-width: 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .field > span, .label { font-size: 0.875rem; font-weight: 600; color: var(--soft); }
 input:not([type='range']), select {
   width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink);
 }
+/* iPhones draw date and time fields wider than their place unless their own look is turned off. */
+input[type='date'], input[type='time'] { display: flex; align-items: center; appearance: none; }
+input::-webkit-date-and-time-value { text-align: left; }
 input::placeholder { color: #7681a3; }
 .soft { color: var(--soft); }
 .small { font-size: 0.875rem; }
