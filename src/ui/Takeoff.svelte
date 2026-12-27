@@ -13,7 +13,7 @@
   const EARLIEST = 3 * 60 * MIN
   const day = $derived(utcToLocal(s.planned, from.tz).date)
   const tookOffOn = $derived(s.takeoff && new Date(s.takeoff).toLocaleDateString(lang.code, { timeZone: from.tz, weekday: 'long', day: 'numeric', month: 'long' }))
-  const ask = $derived(!s.takeoff && !flight.fix)
+  const ask = $derived(!flight.timed)
 
   function save(e: SubmitEvent) {
     e.preventDefault()
@@ -33,7 +33,7 @@
   <div>
     <h2>{t().tookOff}</h2>
     {#if tookOffOn}<p class="small soft">{tookOffOn}</p>
-    {:else if ask}<p class="small soft">{t().notConfirmed}</p>{/if}
+    {:else if ask}<p class="small soft">{flight.fix ? t().leftEarly : t().notConfirmed}</p>{/if}
   </div>
   <form class="row" onsubmit={save}>
     <label class="field"><span>{t().localTime(city(from))}</span><input type="time" bind:value={time} required /></label>

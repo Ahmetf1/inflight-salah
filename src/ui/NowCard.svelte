@@ -29,7 +29,13 @@
   })
   const maghribSoon = $derived(next?.phase === 'maghrib' && next.start - flight.at <= 10 * MIN)
   // The first moment from now on at which this time may be over, if the plane is a little off its route.
-  const early = $derived(now?.breaks.find(([, back]) => back > flight.at)?.[0] ?? null)
+  const first = $derived(now?.breaks.find(([, back]) => back > flight.at)?.[0] ?? null)
+  // While planning, a small difference is only noise.
+  const early = $derived(first && now && (!waiting || now.end - first >= 30 * MIN) ? first : null)
+  const lasts = $derived(!!now && now.end >= path.landing)
+  // This time began during the flight, but a plane that is a little off its route may not have reached it yet.
+  const latest = $derived(now && now.start > path.start && now.startRange[1] - flight.at >= 10 * MIN ? clock(now.startRange[1]) : '')
+  const doubt = $derived(!!now && now.start > path.start && (!!latest || now.uncertain))
   const R = $derived(t().relig)
 </script>
 
@@ -56,14 +62,17 @@
 
     <div class="body">
       {#if waiting}{''}
-      {:else if now.phase === 'sunset'}<p>{R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
-      {:else if isPrayer(now.phase)}<p>{now.both ? R.begunBoth : R.begun}</p>
+      {:else if now.phase === 'sunset'}<p>{doubt ? R.asrMayHaveEnded(latest) : R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : doubt ? '' : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
+      {:else if isPrayer(now.phase)}<p>{doubt ? R.mayHaveBegun(now.both, latest) : now.both ? R.begunBoth : R.begun}</p>
       {:else}<p>{R.none}</p>{/if}
       {#if isPrayer(now.phase)}
         <p class="end">
-          {#if now.end >= path.landing}{t().lastsToLanding}
-          {:else if waiting}{t().endsAfter(span(now.end - flight.at))}
-          {:else}{t().endsIn(span(now.end - flight.at))}{/if}{#if early && !waiting}<span class="soft">, {early <= flight.at ? t().mayHaveEnded : (now.end >= path.landing ? t().mayEnd : t().endsEarly)(span(early - flight.at))}</span>{/if}
+          {#if lasts && early && early <= flight.at && !waiting}{t().mayHaveEndedOr}
+          {:else}
+            {#if lasts}{t().lastsToLanding}
+            {:else if waiting}{t().endsAfter(span(now.end - flight.at))}
+            {:else}{t().endsIn(span(now.end - flight.at))}{/if}{#if early}<span class="soft">, {waiting ? t().mayEndAfter(span(early - flight.at)) : early <= flight.at ? t().mayHaveEnded : (lasts ? t().mayEnd : t().endsEarly)(span(early - flight.at))}</span>{/if}
+          {/if}
         </p>
       {/if}
     </div>

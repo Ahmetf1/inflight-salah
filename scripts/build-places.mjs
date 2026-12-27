@@ -38,7 +38,7 @@ const CITY = {
   VCE: 'Venice', MRS: 'Marseille', OTP: 'Bucharest', LYS: 'Lyon', CCS: 'Caracas', ECN: 'Nicosia', PRN: 'Pristina', TIA: 'Tirana',
   TZL: 'Tuzla', DPS: 'Bali', MCT: 'Muscat', KWI: 'Kuwait', EDI: 'Edinburgh', KRK: 'Krakow', ZAG: 'Zagreb', LJU: 'Ljubljana', TRN: 'Turin',
   LEJ: 'Leipzig', ORN: 'Oran', TPE: 'Taipei', IAD: 'Washington', GRZ: 'Graz', VRN: 'Verona', LIN: 'Milan', PTY: 'Panama City', MRU: 'Mauritius',
-  FMO: 'Münster', BSL: 'Basel', NAP: 'Naples', DMM: 'Dammam',
+  FMO: 'Münster', BSL: 'Basel', NAP: 'Naples', GOI: 'Goa', GOX: 'Goa', DMM: 'Dammam',
   SAW: 'Istanbul', MXP: 'Milan', BRU: 'Brussels', NRT: 'Tokyo', CGN: 'Cologne', BGY: 'Milan', STN: 'London', LTN: 'London', ORY: 'Paris', BVA: 'Paris', EWR: 'Newark, New York', ZRH: 'Zurich', KIX: 'Osaka', CRL: 'Brussels', HHN: 'Frankfurt',
 }
 

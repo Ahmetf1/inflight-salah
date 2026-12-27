@@ -6,6 +6,8 @@ export const religious = {
   en: {
     begun: 'Its time has begun at the place below you.',
     begunBoth: 'Their time has begun at the place below you.',
+    mayHaveBegun: (two: boolean, latest: string) =>
+      `${two ? 'Their' : 'Its'} time has probably begun at the place below you${latest ? `. It may begin as late as ${latest}.` : ', but this is not certain.'}`,
     none: 'No prayer time is in at the place below you.',
     sunHasSet: 'The sun has set at the place below you.',
     noSunToday: 'The sun does not rise today at the place below you.',
@@ -13,6 +15,7 @@ export const religious = {
     maghribSoon: 'Maghrib begins shortly.',
     maghribNotYet: 'Maghrib has not begun.',
     asrEnded: 'Asr has ended.',
+    asrMayHaveEnded: (latest: string) => `Asr has probably ended.${latest ? ` It may last until ${latest}.` : ''}`,
     maghribNote:
       'You may still see the sun from the plane. Times here are for the ground below you, following Diyanet. Some scholars say a fasting passenger should not break the fast until they no longer see it.',
     returned: 'This is the same prayer as before. Its time has come round again because of your route. If you have already prayed it, scholars differ on whether to repeat it.',
@@ -25,6 +28,8 @@ export const religious = {
   tr: {
     begun: 'Altınızdaki yerde vakti girdi.',
     begunBoth: 'Altınızdaki yerde vakitleri girdi.',
+    mayHaveBegun: (two: boolean, latest: string) =>
+      `Altınızdaki yerde ${two ? 'vakitleri' : 'vakti'} büyük ihtimalle girdi${latest ? `. Vaktin girişi ${latest} saatine kadar gecikebilir.` : ', ama bu kesin değil.'}`,
     none: 'Altınızdaki yerde şu an bir namaz vakti yok.',
     sunHasSet: 'Altınızdaki yerde güneş battı.',
     noSunToday: 'Altınızdaki yerde bugün güneş doğmuyor.',
@@ -32,6 +37,7 @@ export const religious = {
     maghribSoon: 'Akşam vakti birazdan giriyor.',
     maghribNotYet: 'Akşam vakti henüz girmedi.',
     asrEnded: 'İkindi vakti çıktı.',
+    asrMayHaveEnded: (latest: string) => `İkindi vakti büyük ihtimalle çıktı.${latest ? ` ${latest} saatine kadar sürebilir.` : ''}`,
     maghribNote:
       'Uçaktan güneşi hâlâ görebilirsiniz. Buradaki vakitler, Diyanet’e uygun olarak altınızdaki yer içindir. Bazı âlimler, oruçlu yolcunun güneşi gördüğü sürece iftar etmemesi gerektiğini söyler.',
     returned: 'Bu, daha önceki namazın aynısı. Rotanız nedeniyle vakti yeniden girdi. Bu namazı kıldıysanız, tekrar kılınıp kılınmayacağı konusunda âlimler farklı görüştedir.',

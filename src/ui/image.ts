@@ -53,7 +53,7 @@ export async function backupImage(): Promise<Blob | null> {
       [lasts ? `${begins} (${after(seg.start - path.start)})` : `${begins} – ${at(seg.end)}`, TEXT],
       [lasts ? t().lastsToLanding : `${after(seg.start - path.start)} – ${after(seg.end - path.start)}`, SOFT],
       ...(!first && wide(seg.startRange) ? [[t().beginsRange(at(seg.startRange[0]), at(seg.startRange[1])), SOFT] as [string, string]] : []),
-      ...(early && early < seg.endRange[0] ? [[t().earliestEnd(at(early)), ALERT] as [string, string]] : []),
+      ...(early && (lasts || early < seg.endRange[0]) ? [[t().earliestEnd(at(early)), ALERT] as [string, string]] : []),
       ...(!lasts && wide(seg.endRange) ? [[t().endsRange(at(seg.endRange[0]), at(seg.endRange[1])), SOFT] as [string, string]] : []),
       ...(!first && seg.uncertain ? [[t().mayNot, ALERT] as [string, string]] : []),
       [qiblaDuring(path, seg.start, seg.end), QIBLA],
@@ -68,7 +68,8 @@ export async function backupImage(): Promise<Blob | null> {
   const step = (length - turn <= 240 * MIN ? 30 : 60) * MIN
   const dials: { x: number; q: Qibla }[] = []
   for (let x = turn && turn + 10 * MIN; x < length; x += step) dials.push({ x, q: qiblaAt(path, path.start + x) })
-  const spread = Math.max(...dials.map(({ q }) => (q.hidden ? 0 : q.spread)))
+  const shown = dials.filter(({ q }) => !q.hidden)
+  const accuracy = shown.length ? `${t().qiblaFrom}. ${t().give(Math.max(...shown.map(({ q }) => q.spread)))}.` : `${t().qiblaGone(dials.some(({ q }) => q.near))}.`
 
   const W = Math.max(720, EDGE * 2 + columns.length * COLUMN)
   const perRow = Math.floor((W - EDGE * 2) / DIAL)
@@ -77,7 +78,7 @@ export async function backupImage(): Promise<Blob | null> {
     Math.max(...columns.map((c) => (c.segments[r] ? lines(c.path, c.segments[r]).length : 0))) * LINE + 42)
   const top = (r: number) => 214 + rows.slice(0, r).reduce((a, b) => a + b, 0)
   const tableEnd = top(rows.length) - 14
-  const dialsEnd = tableEnd + 74 + Math.ceil(dials.length / perRow) * 104
+  const dialsEnd = tableEnd + (dials.length ? 74 : 0) + Math.ceil(shown.length && dials.length / perRow) * 104
   const canvas = document.createElement('canvas')
   const g = canvas.getContext('2d')!
   const font = (size: number, weight = 400) => (g.font = `${weight} ${size}px "Hanken Grotesk Variable", system-ui, sans-serif`)
@@ -134,12 +135,14 @@ export async function backupImage(): Promise<Blob | null> {
     })
   })
 
-  font(17, 650)
-  text(t().qiblaHours, EDGE, tableEnd + 24)
-  font(14)
-  text(`${t().qiblaFrom}. ${t().give(spread)}.`, EDGE, tableEnd + 46, SOFT, W - EDGE * 2)
+  if (dials.length) {
+    font(17, 650)
+    text(t().qiblaHours, EDGE, tableEnd + 24)
+    font(14)
+    text(accuracy, EDGE, tableEnd + 46, SOFT, W - EDGE * 2)
+  }
   const plane = new Path2D(planeShape)
-  dials.forEach(({ x, q }, i) => {
+  if (shown.length) dials.forEach(({ x, q }, i) => {
     g.save()
     g.translate(EDGE + 32 + (i % perRow) * DIAL, tableEnd + 94 + Math.floor(i / perRow) * 104)
     g.beginPath()

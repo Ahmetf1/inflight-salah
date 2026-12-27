@@ -27,7 +27,8 @@ jobs:
       - run: bun install --frozen-lockfile
 
       # Tracks build up from day to day, so they live in the cache and not in the repository.
-      # The cache replaces the tracks in the repository. Raise the number in the key to start again from those.
+      # The cache is written over the tracks in the repository. Raise the number in all three keys to start again
+      # from those, for example after new tracks were committed.
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -42,6 +43,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun run data:tracks
+      # Also on a push, because the checks may have become stricter since the cached tracks were saved.
+      - name: Check the saved routes
+        run: bun run data:tracks:clean
       - uses: actions/cache/save@v4
         if: github.event_name != 'push'
         with:

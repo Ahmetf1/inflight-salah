@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { bearing, distanceKm, MAKKAH, move, type LatLon } from '../src/engine/geo'
-import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, type Leg, type Plan } from '../src/engine/path'
+import { bearing, between, distanceKm, MAKKAH, move, type LatLon } from '../src/engine/geo'
+import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, type Leg, type Plan, type Seen } from '../src/engine/path'
 import { qiblaFrom } from '../src/engine/qibla'
 import { MIN } from '../src/engine/sun'
-import { prayersOf, timeline } from '../src/engine/timeline'
+import { prayersOf, segmentAt, timeline } from '../src/engine/timeline'
 import { phaseAt, timesFor } from '../src/engine/times'
 
 const A = {
@@ -11,7 +11,7 @@ const A = {
   LHR: [51.47, -0.4543], DXB: [25.2532, 55.3657], NRT: [35.772, 140.3929], JNB: [-26.1367, 28.241],
   SYD: [-33.9399, 151.1753], JED: [21.6796, 39.1565], HND: [35.5523, 139.78], ICN: [37.4691, 126.4505],
   DEL: [28.5562, 77.1], SEA: [47.449, -122.309], SGN: [10.8188, 106.652], SCL: [-33.393, -70.7858], MEL: [-37.6733, 144.8433], HEL: [60.3172, 24.9633],
-  HKG: [22.3089, 113.9146], GRU: [-23.4356, -46.4731],
+  HKG: [22.3089, 113.9146], GRU: [-23.4356, -46.4731], SIN: [1.3592, 103.9894], EWR: [40.6925, -74.1687],
 } satisfies Record<string, LatLon>
 
 const plan = (from: keyof typeof A, to: keyof typeof A, takeoff: string, minutes: number): Plan => ({
@@ -169,6 +169,61 @@ describe('prayer times along a moving flight', () => {
     expect(segments.at(-1)!.phase === 'isha' && segments.at(-1)!.uncertain).toBe(false)
   })
 
+  /** Follows a flight over other places than expected, with a position every half hour. Gives [phase, day, nth] at each. */
+  const follow = (p: Plan, via: LatLon[]) => {
+    const stops = [p.from, ...via, p.to]
+    const legs = stops.slice(1).map((b, i) => distanceKm(stops[i], b))
+    const minutes = Math.round(legs.reduce((a, b) => a + b) / 14.6)
+    const real = (m: number): LatLon => {
+      let [i, d] = [0, m * 14.6]
+      while (i < legs.length - 1 && d > legs[i]) d -= legs[i++]
+      return between(stops[i], stops[i + 1], Math.min(1, d / legs[i]))
+    }
+    const trail: Seen[] = []
+    const shown: { now: ReturnType<typeof segmentAt> & {}; at: LatLon; minute: number }[] = []
+    for (let m = 30; m < minutes - 20; m += 30) {
+      const seen = { utc: p.takeoff + m * MIN, at: real(m) }
+      const path = buildPath({ ...p, confirmed: true, fix: { ...seen, source: 'gps' }, trail: [...trail] })
+      for (const x of trail) expect(distanceKm(positionAt(path, x.utc), x.at)).toBeLessThan(20)
+      shown.push({ now: segmentAt(timeline(path), seen.utc)!, at: seen.at, minute: m })
+      trail.push(seen)
+    }
+    return shown
+  }
+
+  it('Singapore to Newark over the Pacific: the next day stays the next day at every correction', () => {
+    for (const day of ['2027-04-10T04:00Z', '2027-01-15T16:00Z', '2027-07-20T10:00Z']) {
+      const p = plan('SIN', 'EWR', day, guessMinutes(A.SIN, A.EWR))
+      const shown = follow(p, [[35, 140], [55, 170], [60, -150]])
+      shown.forEach(({ now, at, minute }, i) => {
+        // Going east, the day at the place below only moves on, and the date line adds one.
+        const solar = timesFor(p.takeoff + minute * MIN, ...at)
+        expect(now.day, `${day} ${minute}`).toBeGreaterThanOrEqual(shown[Math.max(0, i - 1)].now.day)
+        if (at[1] < 0 && now.phase === 'dhuhr') expect([now.nth, now.day], `${day} ${minute}`).toEqual([0, Math.floor((solar.dhuhr + at[1] * 4 * MIN) / 86_400_000) + 1])
+      })
+    }
+  })
+
+  it('Dubai to San Francisco over Siberia: the evening after a new Asr is new as well', () => {
+    for (let d = 0; d < 365; d += 70) {
+      const p = plan('DXB', 'SFO', new Date(Date.UTC(2027, 0, 1 + d, 4, 30)).toISOString(), guessMinutes(A.DXB, A.SFO))
+      const shown = follow(p, [[60, 62], [77, 100], [72, -165]])
+      shown.forEach(({ now, minute }, i) => {
+        if (i) expect(now.day, `day ${d} ${minute}`).toBeGreaterThanOrEqual(shown[i - 1].now.day)
+        if (now.phase !== 'forenoon' && now.phase !== 'sunset') expect(now.nth, `day ${d} ${minute} ${now.phase}`).toBe(0)
+      })
+    }
+  })
+
+  it('where the plane may pass the pole on either side, a prayer after it counts as new', () => {
+    const { segments } = run(plan('SIN', 'EWR', '2027-04-10T04:00Z', guessMinutes(A.SIN, A.EWR)))
+    const dhuhr = segments.filter((s) => s.phase === 'dhuhr')
+    expect(dhuhr.map((s) => [s.nth, s.day - dhuhr[0].day])).toEqual([[0, 0], [0, 1]])
+    // A new day may begin in the afternoon there. Its Dhuhr is then named with Asr.
+    const evening = run(plan('DXB', 'SFO', '2027-04-22T15:39Z', guessMinutes(A.DXB, A.SFO))).segments.find((s) => s.phase === 'asr')!
+    expect([evening.nth, evening.both]).toEqual([0, true])
+  })
+
   it('Maghrib can begin as early as the sunset before it', () => {
     for (const p of [plan('IST', 'JFK', '2026-12-28T12:00Z', 640), plan('JFK', 'IST', '2026-12-28T10:00Z', 570), plan('LHR', 'JFK', '2026-12-28T15:00Z', 470)]) {
       const { segments } = run(p)
@@ -214,6 +269,29 @@ describe('corrections', () => {
     expect(distanceKm(positionAt(path, utc), [62, -25])).toBeLessThan(5)
     expect(distanceKm(path.points.at(-1)!, A.JFK)).toBeLessThan(5)
     expect(errorAt(path, utc)).toBeLessThan(30)
+  })
+
+  it('keeps to the way the plane has come, without a position it cannot have come from', () => {
+    const seen = (m: number, at: LatLon): Seen => ({ utc: base.takeoff + m * MIN, at })
+    const trail = [seen(100, [50, 15]), seen(200, [58, -5]), seen(290, [58, 28])]
+    const path = buildPath({ ...base, trail, fix: { ...seen(300, [62, -25]), source: 'gps' } })
+    for (const p of trail.slice(0, 2)) expect(distanceKm(positionAt(path, p.utc), p.at)).toBeLessThan(5)
+    // East was entered instead of West.
+    expect(distanceKm(positionAt(path, trail[2].utc), trail[2].at)).toBeGreaterThan(1000)
+    // The time left says nothing about the place, so the last position still counts.
+    const later = buildPath({ ...base, trail: trail.slice(0, 2), fix: { utc: base.takeoff + 230 * MIN, source: 'remaining', remaining: 410 } })
+    expect(distanceKm(positionAt(later, trail[1].utc), trail[1].at)).toBeLessThan(5)
+    expect(errorAt(later, trail[1].utc)).toBeLessThan(30)
+    expect((later.landing - base.takeoff) / MIN).toBe(640)
+    for (const x of [path, later]) x.points.slice(1).forEach((p, i) => expect(distanceKm(p, x.points[i])).toBeLessThan(25))
+  })
+
+  it('a position from GPS is just as exact in the second half of a minute', () => {
+    const p = { ...plan('JED', 'JFK', '2026-12-28T10:00Z', 760), confirmed: true }
+    for (let s = 8 * 60; s < 12 * 60; s += 7) {
+      const utc = p.takeoff + s * 1000
+      expect(errorAt(buildPath({ ...p, fix: { utc, source: 'gps', at: positionAt(buildPath(p), utc) } }), utc), `${s} s`).toBeLessThan(35)
+    }
   })
 
   it('uses the remaining time as the landing time', () => {
@@ -269,6 +347,10 @@ describe('corrections', () => {
     const path = flightPath(A.IST, base.takeoff, true, turnBack(turn))
     expect(errorAt(path, turn)).toBeGreaterThan(before * 0.9)
     expect(errorAt(path, turn + 60 * MIN)).toBeGreaterThan(before * 0.6)
+    // The time left to New York says nothing about the length of the way home.
+    const home = turnBack(turn)
+    const timed = flightPath(A.IST, base.takeoff, true, { ...home, turn: { utc: turn, before: { ...home.turn!.before, fix: { utc: turn - 30 * MIN, source: 'remaining', remaining: 430 } } } })
+    expect(errorAt(timed, timed.landing)).toBeGreaterThan(150)
     for (let t = path.start; t < path.landing; t += MIN) expect(Math.abs(errorAt(path, t + MIN) - errorAt(path, t))).toBeLessThan(25)
   })
 
@@ -278,9 +360,11 @@ describe('corrections', () => {
     expect(path.start).toBeLessThan(utc)
     expect((utc - path.start) / MIN).toBeLessThan(30)
     expect(distanceKm(positionAt(path, utc), [42.3, 26.8])).toBeLessThan(5)
-    // Hours before take-off, the phone is on another flight.
-    const other = buildPath({ ...base, fix: { utc: base.takeoff - 300 * MIN, source: 'gps', at: [30, 40] } })
-    expect([other.start, other.corrected]).toEqual([base.takeoff, false])
+    // Before that, the phone is on another flight: far away, or about to land at the airport.
+    for (const [minutes, at] of [[300, [30, 40]], [66, [41.1, 29.1]], [40, [41.1, 29.1]]] as [number, LatLon][]) {
+      const other = buildPath({ ...base, fix: { utc: base.takeoff - minutes * MIN, source: 'gps', at } })
+      expect([other.start, other.corrected]).toEqual([base.takeoff, false])
+    }
   })
 })
 

@@ -1,4 +1,4 @@
-import { positionAt, variant, type Path } from './path'
+import { positionAt, routeError, variant, type Path } from './path'
 import type { LatLon } from './geo'
 import { MIN, wrap180 } from './sun'
 import { phaseAt, type Phase } from './times'
@@ -58,35 +58,41 @@ const SAME = 180 * MIN
 const BREAK = 10 * MIN
 // The switch to our own estimate in the far south moves Isha and Fajr by up to about this much.
 const RULE_CHANGE = 180 * MIN
-// Beyond this latitude a small shift of the route decides on which side the plane passes the pole.
 const POLAR = 80
+const KM_PER_DEGREE = 111.2
 const SUN_DEGREES_PER_MINUTE = 0.25
 
 /**
  * Whole turns around the Earth since take-off, for every minute, and the minute at which a turn was put right.
  * Without them the day would repeat at the date line. Passing the pole on the left or on the right differs by
- * one turn, and so by one day. Such flights count the shorter way around, so that a small correction of the
- * position cannot turn a new prayer into an old one.
+ * one turn, and so by one day. Where the plane may be on either side, count the way on which the next day comes:
+ * a prayer called new by mistake is prayed twice, but one called old by mistake is missed. `around` is how far the
+ * expected path goes around the Earth, in degrees east, for a path beside it.
  */
-function turnsAlong(points: LatLon[]): { turns: number[]; switchAt: number } {
+function turnsAlong(path: Path, around?: number): { turns: number[]; switchAt: number; around: number } {
+  const { points } = path
   const steps = points.map(([, lon], i) => (i ? wrap180(lon - points[i - 1][1]) : 0))
   let sum = 0
   const turns = points.map(([, lon], i) => (sum += i ? Math.round((steps[i] - (lon - points[i - 1][1])) / 360) : 0))
   const top = points.reduce((best, [lat], i) => (Math.abs(lat) > Math.abs(points[best][0]) ? i : best), 0)
   const across = points.at(-1)![1] - points[0][1]
-  const extra = Math.round((wrap180(across) - across) / 360) - sum
-  if (!extra || Math.abs(points[top][0]) < POLAR) return { turns, switchAt: -1 }
+  const own = across + sum * 360
+  const eitherSide = (90 - Math.abs(points[top][0])) * KM_PER_DEGREE <= routeError(path, top)
+  const west = steps[top] + (steps[top + 1] ?? 0) < 0
+  const wanted = around ?? (eitherSide && west ? own + 360 : own)
+  const extra = Math.round((wanted - own) / 360)
+  if (!extra) return { turns, switchAt: -1, around: wanted }
   // Close to the pole the plane is faster than the sun. Going west, the day there runs backwards until the plane
   // is slower again, and only then does the next day come. Going east, it runs through a whole night at once.
   let switchAt = top
-  const along = extra > 0 ? 1 : -1
-  while (switchAt > 0 && switchAt < points.length - 1 && Math.abs(steps[switchAt]) > SUN_DEGREES_PER_MINUTE) switchAt += along
-  return { turns: turns.map((n, i) => (i < switchAt ? n : n + extra)), switchAt }
+  const way = extra > 0 ? 1 : -1
+  while (switchAt > 0 && switchAt < points.length - 1 && Math.abs(points[switchAt][0]) > POLAR && Math.abs(steps[switchAt]) > SUN_DEGREES_PER_MINUTE) switchAt += way
+  return { turns: turns.map((n, i) => (i < switchAt ? n : n + extra)), switchAt, around: wanted }
 }
 
-function walk(path: Path): Raw[] {
+function walk(path: Path, way?: number): { segments: Raw[]; around: number } {
   const out: Raw[] = []
-  const { turns, switchAt } = turnsAlong(path.points)
+  const { turns, switchAt, around } = turnsAlong(path, way)
   path.points.forEach(([lat, lon], i) => {
     const utc = path.start + i * MIN
     const now = phaseAt(utc, lat, lon)
@@ -100,8 +106,7 @@ function walk(path: Path): Raw[] {
       if (last) last.end = utc
       out.push({
         phase: now.phase, start: utc, end: utc + MIN, estimated: now.estimated, endEstimated: now.endEstimated, nth: 0, day: now.day + turns[i],
-        // Where the sun hardly rises, Dhuhr can begin and give way to Asr within the same minute.
-        both: now.both || (now.phase === 'asr' && last?.phase === 'forenoon'), edges: [now.twilight, now.twilight], south: lat < 0,
+        both: now.both, edges: [now.twilight, now.twilight], south: lat < 0,
       })
     }
   })
@@ -145,18 +150,19 @@ function walk(path: Path): Raw[] {
   for (const s of out) {
     const key = `${s.phase} ${s.day}`
     s.nth = seen.get(key) ?? 0
-    // Only name Dhuhr here if it has not had its own time before.
-    s.both &&= !seen.has(`dhuhr ${s.day}`) && !seen.has(key)
+    // Name Dhuhr with Asr if it has not had its own time before. Where the sun hardly rises, it can give way to Asr
+    // within the same minute, and near the pole a new day can begin with Asr.
+    s.both = s.phase === 'asr' && !seen.has(`dhuhr ${s.day}`) && !seen.has(key)
     if (s.both) seen.set(`dhuhr ${s.day}`, 1)
     seen.set(key, s.nth + 1)
   }
-  return out
+  return { segments: out, around }
 }
 
 /** Every prayer time the plane passes through, worked out minute by minute along the path. */
 export function timeline(path: Path): Segment[] {
-  const main = walk(path)
-  const others = [variant(path, 1, 0), variant(path, -1, 0), variant(path, 0, 1), variant(path, 0, -1)].map(walk)
+  const { segments: main, around } = walk(path)
+  const others = [variant(path, 1, 0), variant(path, -1, 0), variant(path, 0, 1), variant(path, 0, -1)].map((p) => walk(p, around).segments)
   const same = (x: Raw, y: Raw) => x.phase === y.phase && x.day === y.day
   const out: Segment[] = []
   main.forEach((s, i) => {

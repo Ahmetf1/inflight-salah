@@ -1,5 +1,5 @@
 import { distanceKm, type LatLon } from '../engine/geo'
-import { errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Path, type Route } from '../engine/path'
+import { errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Path, type Route, type Seen } from '../engine/path'
 import { DAY, MIN } from '../engine/sun'
 import { prayersOf, timeline, type Prayer, type Segment } from '../engine/timeline'
 import { read, write } from '../storage'
@@ -13,6 +13,8 @@ interface SavedLeg {
   minutes: number
   route: Route
   fix?: Fix
+  /** Positions from before `fix`, oldest first. */
+  trail?: Seen[]
   turn?: { utc: number; before: SavedLeg }
 }
 
@@ -37,6 +39,8 @@ const TAXI_OUT = 18
 const TAXI_IN = 10
 // How long after the expected landing the plane may still be in the air.
 const LATE = 6 * 60 * MIN
+// Earlier positions are kept this far apart, which is enough to know the way the plane has come.
+const TRAIL_GAP = 10 * MIN
 
 function parse(text: string | null): Saved | null {
   try {
@@ -48,8 +52,11 @@ function parse(text: string | null): Saved | null {
 }
 
 const legOf = (s: SavedLeg): Leg => ({
-  to: airport(s.to)!.at, minutes: s.minutes, route: s.route, fix: s.fix, turn: s.turn && { utc: s.turn.utc, before: legOf(s.turn.before) },
+  to: airport(s.to)!.at, minutes: s.minutes, route: s.route, fix: s.fix, trail: s.trail, turn: s.turn && { utc: s.turn.utc, before: legOf(s.turn.before) },
 })
+
+/** The last correction, also one from before a change of destination. */
+const lastFix = (s: SavedLeg): Fix | undefined => s.fix ?? (s.turn && lastFix(s.turn.before))
 
 class FlightStore {
   #text = read(KEY)
@@ -77,6 +84,10 @@ class FlightStore {
   error = $derived(this.path ? errorAt(this.path, this.at) : 0)
   /** The correction in use. One that does not fit this flight is left out. */
   fix = $derived(this.path?.corrected ? this.saved?.fix : undefined)
+  /** The passenger has told us when the plane took off, or has corrected the position since the planned take-off. */
+  timed = $derived(!!this.saved && (this.saved.takeoff !== undefined || (lastFix(this.saved)?.utc ?? 0) > this.saved.planned))
+  /** The estimate still goes back to a correction from before the change of destination. */
+  fixedBefore = $derived(!!this.path && !!this.saved?.turn && !this.fix && (lastFix(this.saved)?.utc ?? 0) > this.path.start)
   gpsLive = $derived(this.fix?.source === 'gps' && Math.abs(this.at - this.fix.utc) < 5 * MIN)
   /** A newer track may still be loaded: nothing is known yet from the flight itself. */
   canRefresh = $derived(!!this.path && !this.fix && !this.saved!.turn && this.now < this.path.start)
@@ -150,8 +161,18 @@ class FlightStore {
   }
 
   setFix(fix: Fix) {
-    if (this.saved) this.#write({ ...this.saved, fix })
+    const s = this.saved
+    if (!s) return
+    const [old, trail] = [this.fix, s.trail ?? []]
+    const keep = old?.at && old.utc - (trail.at(-1)?.utc ?? 0) >= TRAIL_GAP
+    this.#write({ ...s, fix, trail: keep ? [...trail, { utc: old.utc, at: old.at! }] : trail })
     this.chosen = null
+  }
+
+  /** GPS shows the phone standing still at the departure airport, so an earlier position came from another flight. */
+  notLeftYet() {
+    const s = this.saved
+    if (s?.fix && !s.turn) this.#write({ ...s, fix: undefined, trail: undefined })
   }
 
   /** How far a position is from the route. A plane that is only late is still close to it. */
@@ -162,10 +183,10 @@ class FlightStore {
   divert(to: Airport) {
     const s = this.saved
     if (!s) return
-    const { to: old, minutes, route, fix, turn } = s
+    const { to: old, minutes, route, fix, trail, turn } = s
     this.#write({
-      ...s, to: to.iata, minutes: 0, route: { kind: 'direct', points: [] }, fix: undefined, ticketTime: false,
-      turn: { utc: Date.now(), before: { to: old, minutes, route, fix, turn } },
+      ...s, to: to.iata, minutes: 0, route: { kind: 'direct', points: [] }, fix: undefined, trail: undefined, ticketTime: false,
+      turn: { utc: Date.now(), before: { to: old, minutes, route, fix, trail, turn } },
     })
     this.chosen = null
   }

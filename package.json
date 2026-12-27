@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "data:tracks": "node scripts/build-tracks.mjs",
+    "data:tracks": "node scripts/build-tracks.mjs && node scripts/clean-tracks.mjs",
+    "data:tracks:clean": "node scripts/clean-tracks.mjs",
     "data:diyanet": "node scripts/build-diyanet.mjs --refresh && vitest run tests/diyanet.test.ts",
     "data:places": "node scripts/build-places.mjs",
     "data:globe": "node scripts/build-globe.mjs && node scripts/build-isha-zone.mjs"

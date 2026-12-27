@@ -60,6 +60,7 @@
   )
   // Rougher than this is worse than the estimate from the take-off time.
   const ROUGH_M = 25_000
+  const AIRPORT_KM = 10
   let lastUsed = 0
   function stopGps() {
     if (watch !== null) navigator.geolocation.clearWatch(watch)
@@ -75,7 +76,10 @@
         const at: [number, number] = [c.latitude, c.longitude]
         const away = Math.min(distanceKm(at, flight.from!.at), distanceKm(at, flight.to!.at)) > 100
         const flying = (c.speed ?? 0) > 70 || (c.altitude ?? 0) > 5000 || (c.speed === null && c.altitude === null && away && inAir)
-        if (!flying) return void (gps = 'gpsGround')
+        if (!flying) {
+          if (distanceKm(at, flight.from!.at) < AIRPORT_KM) flight.notLeftYet()
+          return void (gps = 'gpsGround')
+        }
         if (c.accuracy > ROUGH_M) return void (gps = 'gpsRough')
         gps = { up: c.altitude, speed: c.speed }
         if (Date.now() - timestamp > 2 * MIN || Date.now() - lastUsed < 30_000) return
@@ -106,7 +110,7 @@
 <section class="card">
   <div>
     <h2>{t().position}</h2>
-    <p class="small soft">{t().source[flight.fix?.source ?? 'none']}{#if flight.fix}, {t().ago(span(flight.now - flight.fix.utc))}{/if}.</p>
+    <p class="small soft">{t().source[flight.fix?.source ?? (flight.fixedBefore ? 'before' : 'none')]}{#if flight.fix}, {t().ago(span(flight.now - flight.fix.utc))}{/if}.</p>
   </div>
 
   <div class="gps">

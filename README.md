@@ -28,7 +28,7 @@ bun run check      # types
 | `bun run data:diyanet` | daily | Downloads Diyanet's tables again and fails if our calculation no longer matches. |
 | `bun run data:places` | now and then | Airports and airline codes. City names and time zones that the sources get wrong are listed in the script. |
 
-`scripts/track-check.mjs` decides which tracks can be real. Tracks saved earlier are checked again on every run.
+`scripts/track-check.mjs` decides which tracks can be real. `scripts/clean-tracks.mjs` checks the saved ones again before every build.
 
 ## Visitor numbers
 

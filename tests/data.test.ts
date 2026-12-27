@@ -22,7 +22,8 @@ describe('airports', () => {
   })
 
   it('picks an airport from typed text only when no other one can be meant', () => {
-    expect(['Goa', 'Kos', 'Hue', 'Lond'].map(sureAirport)).toEqual([null, null, null, null])
+    for (const q of ['Goa', 'Kos', 'Hue', 'Lond', 'Lar', 'Nan', 'Kiş', 'Genf', 'Bal']) expect(sureAirport(q)?.iata, q).toBeUndefined()
+    expect(['Napoli', 'Naples', 'DEL', 'CAN', 'LOS', 'MAA', 'VAS', 'ERC', 'AJI', 'NOP', 'VAN', 'İST', 'ızmir'].map((q) => sureAirport(q)?.iata)).toEqual(['NAP', undefined, 'DEL', 'CAN', 'LOS', 'MAA', 'VAS', 'ERC', 'AJI', 'NOP', 'VAN', 'IST', 'ADB'])
     expect(['JFK', 'ist', 'DXB', 'esb', 'JED', 'LHR', 'SAW', 'FRA', 'AMS'].map((q) => sureAirport(q)?.iata)).toEqual(['JFK', 'IST', 'DXB', 'ESB', 'JED', 'LHR', 'SAW', 'FRA', 'AMS'])
   })
 

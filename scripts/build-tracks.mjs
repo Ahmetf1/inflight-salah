@@ -3,7 +3,7 @@
 //   node scripts/build-tracks.mjs [YYYY-MM-DD ...]   default: every day since the last run, at most three
 // Writes public/tracks/FROM-TO.json. Flights still in the air at midnight are carried to the next day's run
 // through .cache/tracks-open.json.
-import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { km, problem, withoutSpikes, HIDDEN_STOP_MINUTES, lostMinutes, TOO_FAST_KMH } from './track-check.mjs'
 
@@ -230,18 +230,7 @@ for (const [route, fresh] of byRoute) {
 }
 await writeFile(openFile, JSON.stringify(open))
 
-// The checks may have become stricter since an older flight was saved.
-const files = []
-for (const name of (await readdir(out)).filter((f) => /^[A-Z]{3}-[A-Z]{3}\.json$/.test(f))) {
-  const file = new URL(name, out)
-  const old = JSON.parse(await readFile(file)).flights
-  const good = old.filter((f) => !problem(f))
-  if (good.length) files.push(name)
-  if (good.length === old.length) continue
-  console.log(`${name}: removed ${old.filter((f) => problem(f)).map((f) => `${f.callsign} ${f.date} (${problem(f)})`).join(', ')}`)
-  if (good.length) await writeFile(file, trackFile(good))
-  else await rm(file)
-}
-await writeFile(new URL('index.json', out), JSON.stringify({ updated: done, routes: files.map((f) => f.slice(0, 7)) }))
+// clean-tracks.mjs, which runs next, fills in the routes.
+await writeFile(new URL('index.json', out), JSON.stringify({ updated: done, routes: [] }))
 console.log('Rejected:', rejected)
-console.log(`${byRoute.size} routes updated, ${files.length} in total`)
+console.log(`${byRoute.size} routes updated`)

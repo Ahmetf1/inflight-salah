@@ -25,8 +25,7 @@
   })
   // The take-off question leads until it is answered, from an hour before departure.
   const canAsk = $derived(!!flight.saved && flight.now > flight.saved.planned - 60 * MIN)
-  // A corrected position says more than the take-off time.
-  const askFirst = $derived(canAsk && !flight.saved?.takeoff && !flight.fix)
+  const askFirst = $derived(canAsk && !flight.timed)
   const status = $derived({ ready: t().ready, preparing: t().preparing, notReady: t().notReady, unsupported: t().unsupported }[offline.status])
 </script>
 
@@ -57,7 +56,8 @@
   .page { min-height: 100svh; }
   .stage { height: 38svh; min-height: 240px; }
   .has .stage { height: 46svh; }
-  main { display: grid; gap: 14px; align-content: start; max-width: 560px; margin: 0 auto; padding: 4px max(14px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  /* The space at the end keeps the last lines clear of the host's badge. */
+  main { display: grid; gap: 14px; align-content: start; max-width: 560px; margin: 0 auto; padding: 4px max(14px, env(safe-area-inset-right)) calc(76px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
   main > :global(*) { min-width: 0; }
   .bar { display: flex; align-items: center; gap: 12px; }
   .bar .link { flex: none; }
