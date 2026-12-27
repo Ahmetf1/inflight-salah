@@ -5,6 +5,7 @@
   import { city, lang, switchLanguage, t } from '../text/index.svelte'
   import About from './About.svelte'
   import Cabin from './Cabin.svelte'
+  import { countVisit } from './count'
   import Globe from './Globe.svelte'
   import NowCard from './NowCard.svelte'
   import { offline, prepareOffline } from './offline.svelte'
@@ -16,6 +17,7 @@
   onMount(() => {
     void prepareOffline()
     void flight.refresh()
+    countVisit(lang.code)
   })
   $effect(() => {
     document.documentElement.lang = lang.code

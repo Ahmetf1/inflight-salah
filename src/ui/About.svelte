@@ -3,6 +3,7 @@
   import { flight } from '../flight/store.svelte'
   import { lang, span, t } from '../text/index.svelte'
   import { sources } from '../text/religious'
+  import { count } from './count'
   import { backupImage } from './image'
 
   const R = $derived(t().relig)
@@ -13,6 +14,7 @@
   async function saveImage() {
     const blob = await backupImage()
     if (!blob) return
+    count('backup-image-saved')
     const file = new File([blob], `salah-${s!.from}-${s!.to}.png`, { type: 'image/png' })
     // Phones offer "Save image" from the share sheet. Elsewhere, download it.
     if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
@@ -55,6 +57,7 @@
     <p>{t().aboutTimes} {R.ownEstimate} {R.ownAsr}</p>
     <ul>{#each sources as x}<li><a href={x.url} target="_blank" rel="noreferrer">{x[lang.code]}</a></li>{/each}</ul>
     <p class="small soft">{t().credits} {t().trackCredit} <a href="https://adsb.lol" target="_blank" rel="noreferrer">adsb.lol</a>, <a href="http://opendatacommons.org/licenses/odbl/1.0/" target="_blank" rel="noreferrer">Open Database License</a>. <a href="{import.meta.env.BASE_URL}licences.txt" target="_blank">{t().licences}</a>.</p>
+    <p class="small soft">{t().counted}</p>
   </div>
 </details>
 

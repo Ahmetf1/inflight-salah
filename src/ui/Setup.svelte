@@ -4,6 +4,7 @@
   import { flight } from '../flight/store.svelte'
   import { t } from '../text/index.svelte'
   import AirportField from './AirportField.svelte'
+  import { count } from './count'
 
   let number = $state('')
   let callsign = $state<string>()
@@ -55,6 +56,7 @@
     if (error || !from || !to) return
     busy = 'save'
     await flight.create({ from, to, date, depart, arrive: arrive || undefined, callsign })
+    count('flight-saved')
     busy = null
   }
 </script>

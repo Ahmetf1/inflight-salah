@@ -46,6 +46,7 @@ const en = {
   viewGlobe: 'Globe', viewBehind: 'Behind the plane', zones: 'Prayer zones', noGlobe: 'The 3D view isn’t available on this device. Everything else works.',
   about: 'About these times', aboutTimes: 'Prayer times follow Diyanet’s method. In our checks against its ' + north.year + ' tables they were within 1 minute below 44° latitude. Further north they were within 2 minutes on average and 7 at worst.',
   credits: `Prayer time tables: Diyanet İşleri Başkanlığı, ${north.year}. Flight routes: Virtual Radar Server (CC0). Airports: OurAirports. Earth images: NASA. Borders: Natural Earth. This site is not affiliated with Diyanet.`, trackCredit: 'Flight tracks:', licences: 'Software licences',
+  counted: 'We count visits and a few actions, such as saving a flight, with GoatCounter and without cookies. Your flight, position and prayers are never sent to it.',
   newFlight: 'Set up your flight', h: 'h', m: 'min', d: 'd', lessThan: 'less than 1 min', language: 'Türkçe',
   relig: religious.en,
 }
@@ -95,6 +96,7 @@ const tr: Text = {
   viewGlobe: 'Dünya', viewBehind: 'Uçağın arkası', zones: 'Vakit bölgeleri', noGlobe: '3B görünüm bu cihazda açılamıyor. Diğer her şey çalışır.',
   about: 'Bu vakitler hakkında', aboutTimes: 'Vakitler Diyanet’in yöntemine göre hesaplanır. ' + north.year + ' cetvelleriyle yaptığımız karşılaştırmada fark, 44° enlemin altında en fazla 1 dakikaydı. Daha kuzeyde ortalama en fazla 2, en kötü günde 7 dakikaydı.',
   credits: `Vakit cetvelleri: Diyanet İşleri Başkanlığı, ${north.year}. Uçuş rotaları: Virtual Radar Server (CC0). Havalimanları: OurAirports. Dünya görselleri: NASA. Sınırlar: Natural Earth. Bu sitenin Diyanet ile bağlantısı yoktur.`, trackCredit: 'Uçuş izleri:', licences: 'Yazılım lisansları',
+  counted: 'Ziyaretleri ve uçuş kaydetme gibi birkaç işlemi GoatCounter ile, çerez kullanmadan sayıyoruz. Uçuşunuz, konumunuz ve namazlarınız ona hiçbir zaman gönderilmez.',
   newFlight: 'Uçuşunuzu ekleyin', h: 'sa', m: 'dk', d: 'gün', lessThan: '1 dk’dan az', language: 'English',
   relig: religious.tr,
 }

@@ -28,6 +28,10 @@ bun run check      # types
 | `bun run data:diyanet` | daily | Downloads Diyanet's tables again and fails if our calculation no longer matches. |
 | `bun run data:places` | now and then | Airports and airline codes. |
 
+## Visitor numbers
+
+`src/ui/count.ts` counts visits and a few actions with GoatCounter, without cookies. Results: https://ahmetf1.goatcounter.com. Never add flights, positions or prayers to it.
+
 ## Publishing
 
 The site is static and runs on Netlify:
