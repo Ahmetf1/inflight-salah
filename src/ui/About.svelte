@@ -40,7 +40,7 @@
     </div>
     <div class="row">
       <button class="btn" onclick={saveImage}>{t().image}</button>
-      {#if !s.fix && flight.now < flight.path!.start}<button class="btn" onclick={refresh}>{t().refresh}</button>{/if}
+      {#if flight.canRefresh}<button class="btn" onclick={refresh}>{t().refresh}</button>{/if}
       {#if asking}
         <span>{t().confirmRemove}</span>
         <button class="btn" onclick={() => { asking = false; status = null; flight.remove() }}>{t().yes}</button>

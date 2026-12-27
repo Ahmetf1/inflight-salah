@@ -92,14 +92,14 @@ Checked against a year of Diyanet's published tables:
 | The route flown | A daily job collects the latest track. |
 | A flight saved days ago | Refreshed whenever the site is online. Shows its age and asks for a refresh before boarding. |
 | Late departure | Everything recalculates from the actual take-off time. |
-| Diversion or reroute in the air | Needs a new position from the passenger or GPS. A position far from the expected route triggers a question: "Has your flight been diverted?" |
+| Diversion or reroute in the air | The passenger chooses the new destination. The change is kept as a moment, so a take-off time corrected later moves the turn to the right place. The position error from before the change stays until a new position is entered. |
 
 ## Qibla rules
 
 - True bearing to Makkah, minus the plane's direction of travel. Recalculated all the time.
 - The phone compass is not used. Its accuracy in a cabin is unproven.
-- The wedge is about 15° either side with GPS and about 30° without.
-- Close to Makkah the direction swings quickly (151° at Istanbul, 112° at Jeddah). Where the likely position error could turn it by more than 15°, usually within a few hundred kilometres, the arrow is hidden and the site says to use the seat map or ask the crew.
+- The wedge is about 15° either side with GPS and about 30° without. The likely position error widens it (square root of the sum of squares), also near the point opposite Makkah.
+- Close to Makkah the direction swings quickly (151° at Istanbul, 112° at Jeddah). Where the wedge would be wider than 38° either side, the arrow is hidden. The site then gives the real reason: Makkah is close (within 300 km), or the position is not known well enough.
 - On any flat map the qibla is drawn as a curve. A straight line would be 43° wrong at New York.
 
 ## Technology

@@ -11,19 +11,26 @@ export interface Qibla {
   distanceKm: number
   /** Too uncertain to draw an arrow. */
   hidden: boolean
+  /** So close to Makkah that the direction changes quickly. */
+  near: boolean
 }
 
 // Wind can turn the nose about 10 degrees away from the direction of travel, sometimes 15.
 const SPREAD_LIVE = 15
 const SPREAD_ROUTE = 30
-const HIDE_ABOVE = 45
+const HIDE_ABOVE = 38
+const NEAR_KM = 300
+// Half way around the Earth. Around the point opposite Makkah the direction changes as quickly as close to it.
+const OPPOSITE_KM = Math.PI * 6371
 
 export function qiblaFrom(at: LatLon, track: number, errorKm: number, live: boolean): Qibla {
   const km = distanceKm(at, MAKKAH)
   const b = bearing(at, MAKKAH)
-  const fromPosition = errorKm >= km ? 180 : Math.asin(errorKm / km) / RAD
-  const spread = Math.round((live ? SPREAD_LIVE : SPREAD_ROUTE) + (km < 1500 ? fromPosition : 0))
-  return { bearing: b, relative: wrap180(b - track), spread, distanceKm: km, hidden: spread > HIDE_ABOVE }
+  const pivot = Math.min(km, OPPOSITE_KM - km)
+  const fromPosition = errorKm >= pivot ? 180 : Math.asin(errorKm / pivot) / RAD
+  // The two errors have nothing to do with each other, so they do not simply add up.
+  const spread = Math.min(180, Math.round(Math.hypot(live ? SPREAD_LIVE : SPREAD_ROUTE, fromPosition)))
+  return { bearing: b, relative: wrap180(b - track), spread, distanceKm: km, hidden: spread > HIDE_ABOVE, near: km < NEAR_KM }
 }
 
 /** Direction as an hour on a clock face, with the nose of the plane at 12. */

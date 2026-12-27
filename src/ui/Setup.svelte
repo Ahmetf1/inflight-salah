@@ -89,7 +89,7 @@
 
     <form class="grid" onsubmit={save} novalidate>
       <AirportField label={t().from} bind:value={from} />
-      <AirportField label={t().to} bind:value={to} />
+      <AirportField label={t().to} bind:value={to} right />
       <label class="field wide"><span>{t().date}</span><input type="date" bind:value={date} /></label>
       <label class="field"><span>{t().depart}</span><input type="time" bind:value={depart} /></label>
       <label class="field"><span>{t().arrive}</span><input type="time" bind:value={arrive} aria-describedby="arrive-hint" /></label>

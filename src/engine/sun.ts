@@ -27,6 +27,9 @@ export function subsolar(utc: number): { lat: number; lon: number } {
   return { lat: dec, lon: wrap180((720 - minutes - eot) / 4) }
 }
 
+/** The highest the sun gets on this day at a latitude, in degrees. Below zero it does not rise. */
+export const sunHighest = (utc: number, lat: number): number => 90 - Math.abs(lat - subsolar(utc).lat)
+
 export function wrap180(deg: number): number {
   return ((((deg + 180) % 360) + 360) % 360) - 180
 }

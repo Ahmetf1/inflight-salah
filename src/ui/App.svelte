@@ -25,7 +25,8 @@
   })
   // The take-off question leads until it is answered, from an hour before departure.
   const canAsk = $derived(!!flight.saved && flight.now > flight.saved.planned - 60 * MIN)
-  const askFirst = $derived(canAsk && !flight.saved?.takeoff)
+  // A corrected position says more than the take-off time.
+  const askFirst = $derived(canAsk && !flight.saved?.takeoff && !flight.fix)
   const status = $derived({ ready: t().ready, preparing: t().preparing, notReady: t().notReady, unsupported: t().unsupported }[offline.status])
 </script>
 

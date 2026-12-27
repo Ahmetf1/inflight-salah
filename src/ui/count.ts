@@ -1,5 +1,7 @@
 // Visitor numbers, without cookies (goatcounter.com). Sends only the names below.
 // Flight numbers, airports, positions and prayers must never be sent.
+import { read, write } from '../storage'
+
 const COUNTER = 'https://ahmetf1.goatcounter.com/count'
 const SITE = 'salah-in-flight.netlify.app'
 const WAITING = 'openedOffline'
@@ -23,12 +25,12 @@ export function countVisit(language: 'en' | 'tr') {
   const online = () => {
     send('/', false)
     count(`language-${language}`)
-    if (localStorage.getItem(WAITING)) {
-      localStorage.removeItem(WAITING)
+    if (read(WAITING)) {
+      write(WAITING, null)
       count('opened-offline')
     }
   }
   if (navigator.onLine) return online()
-  localStorage.setItem(WAITING, '1')
+  write(WAITING, '1')
   addEventListener('online', online, { once: true })
 }

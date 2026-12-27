@@ -5,7 +5,7 @@
   import { MIN } from '../engine/sun'
   import type { Airport } from '../flight/airports'
   import { flight } from '../flight/store.svelte'
-  import { span, t } from '../text/index.svelte'
+  import { lang, span, t } from '../text/index.svelte'
   import AirportField from './AirportField.svelte'
 
   const s = $derived(flight.saved!)
@@ -45,7 +45,7 @@
     if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return void (error = 'badPosition')
     const at: [number, number] = [Math.abs(lat) * (north === 'N' ? 1 : -1), Math.abs(lon) * (east === 'E' ? 1 : -1)]
     const fix: Fix = { utc: Date.now(), source: 'seatmap', at }
-    const km = flight.distanceFromExpected(at)
+    const km = flight.distanceFromRoute(at)
     error = null
     if (km > FAR_KM) far = { fix, km }
     else apply(fix)
@@ -56,7 +56,7 @@
   let gps = $state<Gps | null>(null)
   const gpsText = $derived(
     gps === null ? '' : typeof gps === 'string' ? t()[gps]
-    : t().gpsOk(gps.up === null ? '' : Math.round(gps.up).toLocaleString(), gps.speed === null ? '' : String(Math.round(gps.speed * 3.6))),
+    : t().gpsOk(gps.up === null ? '' : Math.round(gps.up).toLocaleString(lang.code), gps.speed === null ? '' : String(Math.round(gps.speed * 3.6))),
   )
   // Rougher than this is worse than the estimate from the take-off time.
   const ROUGH_M = 25_000
@@ -84,6 +84,8 @@
         const chosen = flight.chosen
         flight.setFix({ utc: Date.now(), source: 'gps', at, track: c.heading ?? undefined })
         flight.chosen = chosen
+        // Long before take-off the phone may still be on an earlier flight.
+        if (!flight.fix) gps = 'gpsGround'
       },
       (e) => {
         gps = e.code === e.PERMISSION_DENIED ? 'gpsDenied' : 'gpsNone'
@@ -104,7 +106,7 @@
 <section class="card">
   <div>
     <h2>{t().position}</h2>
-    <p class="small soft">{t().source[s.fix?.source ?? 'none']}{#if s.fix}, {t().ago(span(flight.now - s.fix.utc))}{/if}.</p>
+    <p class="small soft">{t().source[flight.fix?.source ?? 'none']}{#if flight.fix}, {t().ago(span(flight.now - flight.fix.utc))}{/if}.</p>
   </div>
 
   <div class="gps">
@@ -144,7 +146,7 @@
     </form>
     {#if far}
       <div class="far" role="alert">
-        <p>{t().farOff(Math.round(far.km).toLocaleString())}</p>
+        <p>{t().farOff(Math.round(far.km).toLocaleString(lang.code))}</p>
         <button class="btn" onclick={() => apply(far!.fix)}>{t().useAnyway}</button>
       </div>
     {/if}

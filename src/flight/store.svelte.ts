@@ -1,25 +1,31 @@
 import { distanceKm, type LatLon } from '../engine/geo'
-import { buildPath, directRoute, guessMinutes, positionAt, trackAt, errorAt, type Fix, type Route } from '../engine/path'
+import { errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Path, type Route } from '../engine/path'
 import { DAY, MIN } from '../engine/sun'
 import { prayersOf, timeline, type Prayer, type Segment } from '../engine/timeline'
+import { read, write } from '../storage'
 import { airport, type Airport } from './airports'
 import { localToUtc } from './clock'
 import { findRoute } from './lookup'
 
-export interface Saved {
+interface SavedLeg {
+  to: string
+  /** Flight time and route are not used after a change of destination. They then follow from `turn`. */
+  minutes: number
+  route: Route
+  fix?: Fix
+  turn?: { utc: number; before: SavedLeg }
+}
+
+export interface Saved extends SavedLeg {
   version: 1
   callsign?: string
   from: string
-  to: string
   /** Planned take-off, UTC. */
   planned: number
   /** Real take-off, once the passenger has told us. */
   takeoff?: number
-  minutes: number
   /** True when the flight time came from the ticket, so a route refresh must not change it. */
   ticketTime: boolean
-  route: Route
-  fix?: Fix
   /** Ticks belong to a prayer of one day, so the next day's prayer starts unticked. */
   prayed: { prayer: Prayer; day: number; at: number }[]
   savedAt: number
@@ -32,28 +38,29 @@ const TAXI_IN = 10
 // How long after the expected landing the plane may still be in the air.
 const LATE = 6 * 60 * MIN
 
-function load(): Saved | null {
+function parse(text: string | null): Saved | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const s = JSON.parse(text ?? 'null')
     return s?.version === 1 && airport(s.from) && airport(s.to) ? s : null
   } catch {
     return null
   }
 }
 
+const legOf = (s: SavedLeg): Leg => ({
+  to: airport(s.to)!.at, minutes: s.minutes, route: s.route, fix: s.fix, turn: s.turn && { utc: s.turn.utc, before: legOf(s.turn.before) },
+})
+
 class FlightStore {
-  saved = $state.raw<Saved | null>(load())
+  #text = read(KEY)
+  saved = $state.raw<Saved | null>(parse(this.#text))
   now = $state(Date.now())
   /** Moment chosen on the timeline, or null to follow the clock. */
   chosen = $state<number | null>(null)
 
   from = $derived(this.saved ? airport(this.saved.from)! : null)
   to = $derived(this.saved ? airport(this.saved.to)! : null)
-  path = $derived.by(() => {
-    const s = this.saved
-    if (!s || !this.from || !this.to) return null
-    return buildPath({ from: this.from.at, to: this.to.at, takeoff: s.takeoff ?? s.planned, confirmed: s.takeoff !== undefined, minutes: s.minutes, route: s.route, fix: s.fix })
-  })
+  path = $derived(this.saved ? this.pathFrom(this.saved.takeoff ?? this.saved.planned) : null)
   segments = $derived(this.path ? timeline(this.path) : [])
   /** The moment shown on screen, kept inside the flight. */
   at = $derived(this.path ? Math.max(this.path.start, Math.min(this.path.landing, this.chosen ?? this.now)) : 0)
@@ -64,22 +71,42 @@ class FlightStore {
   place = $derived(this.path ? positionAt(this.path, this.at) : null)
   track = $derived.by(() => {
     if (!this.path) return 0
-    const f = this.saved?.fix
+    const f = this.fix
     return f?.track !== undefined && Math.abs(this.at - f.utc) < 5 * MIN ? f.track : trackAt(this.path, this.at)
   })
   error = $derived(this.path ? errorAt(this.path, this.at) : 0)
-  gpsLive = $derived(this.saved?.fix?.source === 'gps' && Math.abs(this.at - this.saved.fix.utc) < 5 * MIN)
+  /** The correction in use. One that does not fit this flight is left out. */
+  fix = $derived(this.path?.corrected ? this.saved?.fix : undefined)
+  gpsLive = $derived(this.fix?.source === 'gps' && Math.abs(this.at - this.fix.utc) < 5 * MIN)
+  /** A newer track may still be loaded: nothing is known yet from the flight itself. */
+  canRefresh = $derived(!!this.path && !this.fix && !this.saved!.turn && this.now < this.path.start)
 
   constructor() {
     const tick = () => (this.now = Date.now())
     setInterval(tick, 10_000)
-    document.addEventListener('visibilitychange', tick)
+    document.addEventListener('visibilitychange', () => {
+      tick()
+      this.#sync()
+    })
+    addEventListener('storage', () => this.#sync())
+  }
+
+  pathFrom(takeoff: number): Path | null {
+    return this.saved && this.from ? flightPath(this.from.at, takeoff, this.saved.takeoff !== undefined, legOf(this.saved)) : null
+  }
+
+  /** Takes over what another tab has saved. */
+  #sync() {
+    const text = read(KEY)
+    if (text === this.#text) return
+    this.#text = text
+    this.saved = parse(text)
   }
 
   #write(next: Saved | null) {
     this.saved = next
-    if (next) localStorage.setItem(KEY, JSON.stringify(next))
-    else localStorage.removeItem(KEY)
+    write(KEY, next && JSON.stringify(next))
+    this.#text = read(KEY)
   }
 
   async create(input: { from: Airport; to: Airport; date: string; depart: string; arrive?: string; callsign?: string }) {
@@ -106,8 +133,8 @@ class FlightStore {
   /** Looks for a newer track. Leaves the flight alone once it may be in the air. False if the search failed. */
   async refresh(): Promise<boolean> {
     const s = this.saved
-    if (!s || !this.from || !this.to || s.takeoff || s.fix || Date.now() > s.planned) return false
-    const found = await findRoute(this.from, this.to, s.planned, s.callsign)
+    if (!s || !this.from || !this.to || !this.canRefresh) return false
+    const found = await findRoute(this.from, this.to, s.takeoff ?? s.planned, s.callsign)
     if (this.saved !== s || found.route.unchecked) return false
     // A track that is no longer offered is still better than the shortest path.
     if (found.route.kind === 'track' || s.route.unchecked)
@@ -127,22 +154,20 @@ class FlightStore {
     this.chosen = null
   }
 
-  /** How far a position is from where the plane is expected to be now. */
-  distanceFromExpected(at: LatLon): number {
-    return this.path ? distanceKm(positionAt(this.path, Date.now()), at) : 0
+  /** How far a position is from the route. A plane that is only late is still close to it. */
+  distanceFromRoute(at: LatLon): number {
+    return Math.min(...(this.path?.points ?? []).map((p) => distanceKm(p, at)))
   }
 
   divert(to: Airport) {
-    const [s, path] = [this.saved, this.path]
-    if (!s || !path || !this.from) return
-    const now = Math.max(path.start, Date.now())
-    const here = positionAt(path, now)
-    const flown = Math.round((now - path.start) / MIN)
-    const left = Math.max(10, guessMinutes(here, to.at) - 10)
-    const total = flown + left
-    const before = path.points.slice(0, flown).filter((_, i) => i % 5 === 0).map(([lat, lon], i) => ({ f: (i * 5) / total, lat, lon }))
-    const after = directRoute(here, to.at).points.map((p) => ({ ...p, f: (flown + p.f * left) / total }))
-    this.#write({ ...s, to: to.iata, minutes: total, ticketTime: false, fix: undefined, takeoff: path.start, route: { kind: 'direct', points: [...before, ...after], divertedAt: flown / total } })
+    const s = this.saved
+    if (!s) return
+    const { to: old, minutes, route, fix, turn } = s
+    this.#write({
+      ...s, to: to.iata, minutes: 0, route: { kind: 'direct', points: [] }, fix: undefined, ticketTime: false,
+      turn: { utc: Date.now(), before: { to: old, minutes, route, fix, turn } },
+    })
+    this.chosen = null
   }
 
   isPrayed(segment: Segment): boolean {

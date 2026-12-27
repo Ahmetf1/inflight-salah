@@ -1,6 +1,6 @@
 <script lang="ts">
   import { sunFrom } from '../engine/qibla'
-  import { MIN } from '../engine/sun'
+  import { MIN, sunHighest } from '../engine/sun'
   import { isPrayer, segmentAt } from '../engine/timeline'
   import { phaseAt } from '../engine/times'
   import { flight } from '../flight/store.svelte'
@@ -15,11 +15,21 @@
   // Past the expected landing the plane's position is unknown, so show the destination's own time.
   const there = $derived(flight.live && flight.overdue ? phaseAt(flight.now, ...flight.to!.at) : null)
   const prayed = $derived(now ? flight.isPrayed(now) : false)
-  const estimated = $derived(phaseAt(flight.at, ...flight.place!).estimated)
+  const here = $derived(phaseAt(flight.at, ...flight.place!))
   const sunUp = $derived(!!sunFrom(flight.place!, 0, flight.at))
+  const highest = $derived(sunHighest(flight.at, flight.place![0]))
+  // From cruising height the horizon lies about 3.5 degrees lower, so a sun that stays below that is never seen.
+  const sunNeverSeen = $derived(highest < -5)
+  const ours = $derived(flight.place![0] < 0 && ['fajr', 'maghrib', 'isha'].includes(here.phase))
+  const estimate = $derived.by(() => {
+    if (here.phase === 'forenoon' || (here.phase === 'sunset' && sunUp)) return ''
+    if (here.estimated) return ours && here.phase !== 'maghrib' ? R.ownEstimate : R.estimated
+    if (here.endEstimated && (here.phase === 'maghrib' || here.phase === 'isha')) return ours ? R.ownEstimate : R.endEstimated(t().phase[here.phase])
+    return ''
+  })
   const maghribSoon = $derived(next?.phase === 'maghrib' && next.start - flight.at <= 10 * MIN)
-  // Only mention an earlier end when it makes a real difference.
-  const early = $derived(now && now.end < path.landing && now.end - now.endRange[0] >= 10 * MIN ? now.endRange[0] : null)
+  // The first moment from now on at which this time may be over, if the plane is a little off its route.
+  const early = $derived(now?.breaks.find(([, back]) => back > flight.at)?.[0] ?? null)
   const R = $derived(t().relig)
 </script>
 
@@ -46,23 +56,21 @@
 
     <div class="body">
       {#if waiting}{''}
-      {:else if now.phase === 'sunset'}<p>{R.asrEnded} {sunUp ? R.sunMayBeUp : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
-      {:else if isPrayer(now.phase)}<p>{R.begun}</p>
+      {:else if now.phase === 'sunset'}<p>{R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
+      {:else if isPrayer(now.phase)}<p>{now.both ? R.begunBoth : R.begun}</p>
       {:else}<p>{R.none}</p>{/if}
       {#if isPrayer(now.phase)}
         <p class="end">
           {#if now.end >= path.landing}{t().lastsToLanding}
           {:else if waiting}{t().endsAfter(span(now.end - flight.at))}
-          {:else}{t().endsIn(span(now.end - flight.at))}{#if early}<span class="soft">, {early > flight.at ? t().endsEarly(span(early - flight.at)) : t().mayHaveEnded}</span>{/if}{/if}
+          {:else}{t().endsIn(span(now.end - flight.at))}{/if}{#if early && !waiting}<span class="soft">, {early <= flight.at ? t().mayHaveEnded : (now.end >= path.landing ? t().mayEnd : t().endsEarly)(span(early - flight.at))}</span>{/if}
         </p>
       {/if}
     </div>
 
-    {#if now.phase === 'maghrib' || now.phase === 'sunset'}<p class="note">{R.maghribNote}</p>{/if}
+    {#if (now.phase === 'maghrib' || now.phase === 'sunset') && !sunNeverSeen}<p class="note">{R.maghribNote}</p>{/if}
     {#if now.nth > 0 && isPrayer(now.phase)}<p class="note">{R.returned}</p>{/if}
-    {#if estimated && now.phase !== 'forenoon' && !(now.phase === 'sunset' && sunUp)}
-      <p class="note">{flight.place![0] < 0 && now.phase !== 'dhuhr' && now.phase !== 'asr' ? R.ownEstimate : R.estimated}</p>
-    {/if}
+    {#if estimate}<p class="note">{estimate}</p>{/if}
 
     <div class="next">
       {#if next}

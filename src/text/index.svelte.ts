@@ -1,6 +1,7 @@
 import north from '../engine/data/diyanet-north.json'
 import type { Phase } from '../engine/times'
 import { cityName, type Airport } from '../flight/airports'
+import { read, write } from '../storage'
 import { religious } from './religious'
 
 const en = {
@@ -17,18 +18,19 @@ const en = {
   date: 'Departure date', depart: 'Departs (local time)', arrive: 'Arrives (local time)', arriveHint: 'Optional, makes the times more accurate.',
   save: 'Save flight', saving: 'Saving…', chooseBoth: 'Choose both airports.', chooseTime: 'Enter the departure date and time.', sameAirport: 'Choose two different airports.',
   ready: 'Ready offline', preparing: 'Saving for offline use…', notReady: 'Not saved for offline use yet. Stay online for a moment.', unsupported: 'This browser can’t save the site for offline use.',
-  endsIn: (t: string) => `Ends in ${t}`, endsEarly: (t: string) => `possibly in ${t}`, mayHaveEnded: 'may already have ended', lastsToLanding: 'Still in when you land',
+  endsIn: (t: string) => `Ends in ${t}`, endsEarly: (t: string) => `possibly in ${t}`, mayHaveEnded: 'may already have ended', mayEnd: (t: string) => `but may end in ${t}`, lastsToLanding: 'Still in when you land',
   beginsIn: (t: string, two: boolean) => `${two ? 'begin' : 'begins'} in ${t}`, between: (a: string, b: string) => `between ${a} and ${b}`,
   endsAfter: (t: string) => `Ends ${t} after take-off`, beginsAfter: (t: string, two: boolean) => `${two ? 'begin' : 'begins'} ${t} after take-off`,
-  next: 'Next', nothingMore: 'No other prayer time begins before you land.',
+  next: 'Next', nothingMore: 'On the expected route, no other prayer time begins before you land.',
   landIn: (t: string) => `You land in ${t}`, landed: 'You should have landed.', nowIn: (c: string) => `now in ${c}`, stillFlying: 'Still in the air? Enter the time to destination below.', mayNot: 'May not happen on this flight', atTakeoff: 'at take-off', beforeTakeoff: (t: string) => `Take-off in ${t}`,
   prayed: 'Prayed', markPrayed: 'I prayed this',
   notConfirmed: 'These times use the planned departure. Tell us when the plane really took off.',
   tookOff: 'When did you take off?', tookOffNow: 'Just now', set: 'Set', localTime: (c: string) => `${c} time`,
   qibla: 'Qibla', qiblaFrom: 'If the nose of the plane is 12 o’clock', oClock: (n: number) => `${n} o’clock`,
-  qiblaShort: (a: number, b: number) => (a === b ? `Qibla: ${a} o’clock` : `Qibla: ${a} → ${b} o’clock`), qiblaNear: 'Qibla: too close to Makkah', qiblaThenNear: (a: number) => `Qibla: ${a} o’clock, then too close`, qiblaNearThen: (a: number) => `Qibla: too close, then ${a} o’clock`, qiblaHours: 'Qibla by time after take-off',
+  qiblaShort: (a: number, b: number) => (a === b ? `Qibla: ${a} o’clock` : `Qibla: ${a} → ${b} o’clock`), qiblaGone: (near: boolean): string => (near ? 'Qibla: too close to Makkah' : 'Qibla: position too uncertain'), qiblaThenGone: (a: number, near: boolean) => `Qibla: ${a} o’clock, then ${near ? 'too close' : 'uncertain'}`, qiblaGoneThen: (a: number, near: boolean) => `Qibla: ${near ? 'too close' : 'uncertain'}, then ${a} o’clock`, qiblaHours: 'Qibla by time after take-off',
   give: (n: number) => `Could be ${n}° either way`,
   qiblaHidden: 'Makkah is close, so the direction changes quickly. Use the map on the seat screen or ask the crew.',
+  qiblaUnsure: 'The position is not known well enough to show the qibla here. Enter a position from the seat screen, or use its map.',
   sunAt: (d: string) => `Check: the sun should be ${d}.`,
   dir: ['straight ahead', 'ahead, to the right', 'to your right', 'behind you, to the right', 'behind you', 'behind you, to the left', 'to your left', 'ahead, to the left'],
   timeline: 'Your flight', scrub: 'Move along the flight', live: 'Back to now', showing: 'Showing', now: 'Now', nose: 'Nose',
@@ -41,7 +43,7 @@ const en = {
   source: { none: 'Position estimated from your take-off time', gps: 'Position from phone GPS', seatmap: 'Position from the seat screen', remaining: 'Position from time to destination' }, ago: (t: string) => `${t} ago`,
   routeTrack: (d: string) => `Route: this flight’s track from ${d}`, routeOther: (d: string) => `Route: a flight between the same airports on ${d}`, routeDirect: 'Route: shortest path. No recent track was found.', routeUnchecked: 'Route: shortest path. We couldn’t check for a recent track.',
   savedAgo: (t: string) => `Flight saved ${t} ago.`, refresh: 'Refresh route', refreshed: 'Route is up to date.', refreshFailed: 'Couldn’t refresh. You may be offline.',
-  image: 'Save backup image', imageTitle: 'Prayer times after take-off', takeoff: 'Take-off', corrected: (t: string) => `Corrected at ${t}`, onTime: 'On time', late: (n: number) => `${n} min late`,
+  image: 'Save backup image', imageTitle: 'Prayer times after take-off', takeoff: 'Take-off', corrected: (t: string) => `Corrected at ${t}`, onTime: 'On time', late: (n: number) => `${n} min late`, newDestination: (t: string) => `New destination from ${t}.`, beginsRange: (a: string, b: string) => `Begins ${a}–${b}`, endsRange: (a: string, b: string) => `Ends ${a}–${b}`, earliestEnd: (t: string) => `May end from ${t}`,
   remove: 'Remove flight', confirmRemove: 'Remove it?', yes: 'Yes, remove', no: 'Keep',
   viewGlobe: 'Globe', viewBehind: 'Behind the plane', zones: 'Prayer zones', noGlobe: 'The 3D view isn’t available on this device. Everything else works.',
   about: 'About these times', aboutTimes: 'Prayer times follow Diyanet’s method. In our checks against its ' + north.year + ' tables they were within 1 minute below 44° latitude. Further north they were within 2 minutes on average and 7 at worst.',
@@ -67,18 +69,19 @@ const tr: Text = {
   date: 'Kalkış tarihi', depart: 'Kalkış (yerel saat)', arrive: 'Varış (yerel saat)', arriveHint: 'İsteğe bağlı, vakitleri daha doğru yapar.',
   save: 'Uçuşu kaydet', saving: 'Kaydediliyor…', chooseBoth: 'İki havalimanını da seçin.', chooseTime: 'Kalkış tarihini ve saatini girin.', sameAirport: 'İki farklı havalimanı seçin.',
   ready: 'İnternetsiz hazır', preparing: 'İnternetsiz kullanım için kaydediliyor…', notReady: 'Henüz internetsiz kullanıma hazır değil. Biraz daha çevrimiçi kalın.', unsupported: 'Bu tarayıcı siteyi internetsiz kullanım için kaydedemiyor.',
-  endsIn: (t) => `${t} sonra çıkıyor`, endsEarly: (t) => `${t} sonra da çıkabilir`, mayHaveEnded: 'çıkmış olabilir', lastsToLanding: 'İndiğinizde hâlâ devam ediyor',
+  endsIn: (t) => `${t} sonra çıkıyor`, endsEarly: (t) => `${t} sonra da çıkabilir`, mayHaveEnded: 'çıkmış olabilir', mayEnd: (t) => `ama ${t} sonra da çıkabilir`, lastsToLanding: 'İndiğinizde hâlâ devam ediyor',
   beginsIn: (t) => `${t} sonra giriyor`, between: (a, b) => `${a} ile ${b} arasında`,
   endsAfter: (t) => `Kalkıştan ${t} sonra çıkıyor`, beginsAfter: (t) => `kalkıştan ${t} sonra giriyor`,
-  next: 'Sıradaki', nothingMore: 'İnişe kadar başka vakit girmiyor.',
+  next: 'Sıradaki', nothingMore: 'Beklenen rotada inişe kadar başka vakit girmiyor.',
   landIn: (t) => `İnişe ${t}`, landed: 'İnmiş olmalısınız.', nowIn: (c) => `şu an, ${c}`, stillFlying: 'Hâlâ havada mısınız? Aşağıya varışa kalan süreyi girin.', mayNot: 'Bu uçuşta gerçekleşmeyebilir', atTakeoff: 'kalkışta', beforeTakeoff: (t) => `Kalkışa ${t}`,
   prayed: 'Kılındı', markPrayed: 'Kıldım',
   notConfirmed: 'Bu vakitler planlanan kalkışa göre. Uçağın gerçekte ne zaman havalandığını girin.',
   tookOff: 'Ne zaman havalandınız?', tookOffNow: 'Şimdi', set: 'Kaydet', localTime: (c) => `${c} saati`,
   qibla: 'Kıble', qiblaFrom: 'Uçağın burnu saat 12 ise', oClock: (n) => `saat ${n} yönü`,
-  qiblaShort: (a, b) => (a === b ? `Kıble: saat ${a} yönü` : `Kıble: saat ${a} → ${b} yönü`), qiblaNear: 'Kıble: Mekke çok yakın', qiblaThenNear: (a) => `Kıble: saat ${a}, sonra çok yakın`, qiblaNearThen: (a) => `Kıble: çok yakın, sonra saat ${a}`, qiblaHours: 'Kalkıştan sonraki süreye göre kıble',
+  qiblaShort: (a, b) => (a === b ? `Kıble: saat ${a} yönü` : `Kıble: saat ${a} → ${b} yönü`), qiblaGone: (near) => (near ? 'Kıble: Mekke çok yakın' : 'Kıble: konum yeterince kesin değil'), qiblaThenGone: (a, near) => `Kıble: saat ${a}, sonra ${near ? 'çok yakın' : 'belirsiz'}`, qiblaGoneThen: (a, near) => `Kıble: ${near ? 'çok yakın' : 'belirsiz'}, sonra saat ${a}`, qiblaHours: 'Kalkıştan sonraki süreye göre kıble',
   give: (n) => `İki yana ${n}° sapabilir`,
   qiblaHidden: 'Mekke çok yakın, yön hızla değişiyor. Koltuk ekranındaki haritaya bakın veya ekibe sorun.',
+  qiblaUnsure: 'Konum, burada kıbleyi gösterecek kadar kesin değil. Koltuk ekranındaki konumu girin veya ekrandaki haritaya bakın.',
   sunAt: (d) => `Kontrol: güneş ${d} olmalı.`,
   dir: ['tam önünüzde', 'önünüzde, sağda', 'sağınızda', 'arkanızda, sağda', 'arkanızda', 'arkanızda, solda', 'solunuzda', 'önünüzde, solda'],
   timeline: 'Uçuşunuz', scrub: 'Uçuş boyunca ilerleyin', live: 'Şimdiye dön', showing: 'Gösterilen', now: 'Şimdi', nose: 'Burun',
@@ -91,7 +94,7 @@ const tr: Text = {
   source: { none: 'Konum, kalkış saatinize göre tahmini', gps: 'Konum telefon GPS’inden', seatmap: 'Konum koltuk ekranından', remaining: 'Konum varışa kalan süreden' }, ago: (t) => `${t} önce`,
   routeTrack: (d) => `Rota: bu uçuşun ${d} tarihli izi`, routeOther: (d) => `Rota: aynı havalimanları arasındaki bir uçuşun ${d} tarihli izi`, routeDirect: 'Rota: en kısa yol. Yakın tarihli bir iz bulunamadı.', routeUnchecked: 'Rota: en kısa yol. Yakın tarihli bir iz olup olmadığına bakılamadı.',
   savedAgo: (t) => `Uçuş ${t} önce kaydedildi.`, refresh: 'Rotayı yenile', refreshed: 'Rota güncel.', refreshFailed: 'Yenilenemedi. Çevrimdışı olabilirsiniz.',
-  image: 'Yedek görsel kaydet', imageTitle: 'Kalkıştan sonra namaz vakitleri', takeoff: 'Kalkış', corrected: (t) => `Düzeltme: ${t}`, onTime: 'Zamanında', late: (n) => `${n} dk geç`,
+  image: 'Yedek görsel kaydet', imageTitle: 'Kalkıştan sonra namaz vakitleri', takeoff: 'Kalkış', corrected: (t) => `Düzeltme: ${t}`, onTime: 'Zamanında', late: (n) => `${n} dk geç`, newDestination: (t) => `Yeni varış, ${t} itibarıyla.`, beginsRange: (a, b) => `Giriş ${a}–${b} arası`, endsRange: (a, b) => `Çıkış ${a}–${b} arası`, earliestEnd: (t) => `En erken çıkış ${t}`,
   remove: 'Uçuşu sil', confirmRemove: 'Silinsin mi?', yes: 'Evet, sil', no: 'Kalsın',
   viewGlobe: 'Dünya', viewBehind: 'Uçağın arkası', zones: 'Vakit bölgeleri', noGlobe: '3B görünüm bu cihazda açılamıyor. Diğer her şey çalışır.',
   about: 'Bu vakitler hakkında', aboutTimes: 'Vakitler Diyanet’in yöntemine göre hesaplanır. ' + north.year + ' cetvelleriyle yaptığımız karşılaştırmada fark, 44° enlemin altında en fazla 1 dakikaydı. Daha kuzeyde ortalama en fazla 2, en kötü günde 7 dakikaydı.',
@@ -102,14 +105,14 @@ const tr: Text = {
 }
 
 type Lang = 'en' | 'tr'
-const stored = globalThis.localStorage?.getItem('lang')
+const stored = read('lang')
 const initial: Lang = stored === 'en' || stored === 'tr' ? stored : globalThis.navigator?.language?.startsWith('tr') ? 'tr' : 'en'
 
 export const lang = $state<{ code: Lang }>({ code: initial })
 export const t = (): Text => (lang.code === 'tr' ? tr : en)
 export function switchLanguage() {
   lang.code = lang.code === 'tr' ? 'en' : 'tr'
-  localStorage.setItem('lang', lang.code)
+  write('lang', lang.code)
 }
 
 export const city = (a: Airport): string => cityName(a, lang.code === 'tr')

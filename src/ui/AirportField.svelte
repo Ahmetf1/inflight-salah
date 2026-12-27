@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { findAirports, type Airport } from '../flight/airports'
+  import { findAirports, sureAirport, type Airport } from '../flight/airports'
   import { city, t } from '../text/index.svelte'
 
-  let { label, value = $bindable() }: { label: string; value: Airport | null } = $props()
+  // `right`: the field stands on the right, so its wider list has to grow to the left.
+  let { label, value = $bindable(), right = false }: { label: string; value: Airport | null; right?: boolean } = $props()
   const id = $props.id()
   let query = $state('')
   let open = $state(false)
@@ -22,7 +23,7 @@
   /** Leaving the field picks an airport only when there is no doubt about which one is meant. */
   function leave() {
     if (open && !value) {
-      const sure = results.length === 1 ? results[0] : results.find((a) => a.iata === query.trim().toUpperCase())
+      const sure = sureAirport(query)
       if (sure) choose(sure)
     }
     open = false
@@ -52,7 +53,7 @@
     onkeydown={key}
   />
   {#if open && query.trim().length > 1}
-    <ul id="{id}-list" role="listbox" aria-label={label}>
+    <ul id="{id}-list" class={{ right }} role="listbox" aria-label={label}>
       {#each results as a, i (a.iata)}
         <!-- svelte-ignore a11y_click_events_have_key_events: the input above handles the keys -->
         <li id="{id}-{i}" role="option" aria-selected={i === active} onmousedown={(e) => e.preventDefault()} onclick={() => choose(a)}>
@@ -68,7 +69,8 @@
 
 <style>
   .wrap { position: relative; }
-  ul { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; min-width: min(280px, 82vw); padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: 0 16px 40px #0009; }
+  ul { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: max(100%, min(280px, 82vw)); padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: 0 16px 40px #0009; }
+  ul.right { left: auto; right: 0; }
   li { display: grid; grid-template-columns: 2.75rem 1fr; gap: 8px; align-items: baseline; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
   li.soft { display: block; cursor: default; }
   li[aria-selected='true'], li:not(.soft):hover { background: #2a3454; }

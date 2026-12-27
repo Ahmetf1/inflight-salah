@@ -1,7 +1,8 @@
 import { registerSW } from 'virtual:pwa-register'
+import { canStore } from '../storage'
 
 type Status = 'preparing' | 'ready' | 'notReady' | 'unsupported'
-export const offline = $state<{ status: Status }>({ status: 'serviceWorker' in navigator ? 'preparing' : 'unsupported' })
+export const offline = $state<{ status: Status }>({ status: canStore && 'serviceWorker' in navigator ? 'preparing' : 'unsupported' })
 
 // The largest things the site needs in the air. All must really be in storage before we say it is ready.
 const NEEDED = ['globe/day.webp', 'globe/night.webp']

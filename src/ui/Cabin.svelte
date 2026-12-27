@@ -13,12 +13,13 @@
     return `M0 0L${a}A88 88 0 0 1 ${b}Z`
   })
   const tip = $derived(at(q.relative, 80))
+  const gone = $derived(q.near ? t().qiblaHidden : t().qiblaUnsure)
 </script>
 
 <section class="card">
   <h2>{t().qibla}</h2>
   <div class="split">
-    <svg viewBox="-100 -100 200 200" role="img" aria-label={q.hidden ? t().qiblaHidden : `${t().qibla}: ${words(q.relative)}`}>
+    <svg viewBox="-100 -100 200 200" role="img" aria-label={q.hidden ? gone : `${t().qibla}: ${words(q.relative)}`}>
       <circle r="96" class="ring" />
       {#each { length: 12 } as _, i}{const [x1, y1] = $derived(at(i * 30, 96))}{const [x2, y2] = $derived(at(i * 30, i % 3 ? 91 : 87))}<path d="M{x1} {y1}L{x2} {y2}" class="mark" />{/each}
       <path class="plane" d={planeShape} />
@@ -31,7 +32,7 @@
       {#if sun}{const [x, y] = $derived(at(sun.relative, 88))}<circle cx={x} cy={y} r="6.5" class="sun" />{/if}
     </svg>
     <div class="words">
-      {#if q.hidden}<p>{t().qiblaHidden}</p>
+      {#if q.hidden}<p>{gone}</p>
       {:else}
         <p class="big">{words(q.relative)}</p>
         <p>{t().oClock(clockHour(q.relative))}</p>

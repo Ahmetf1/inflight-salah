@@ -162,7 +162,12 @@ export function timesFor(utc: number, lat: number, lon: number): DayTimes {
 
 export interface Moment {
   phase: Phase
+  /** The start of this time is estimated. */
   estimated: boolean
+  /** The end of this time is estimated. */
+  endEstimated: boolean
+  /** The night time nearest to this moment, Isha or Fajr, is estimated. */
+  twilight: boolean
   /** Dhuhr and Asr begin together here, because the sun does not rise. Only with phase `asr`. */
   both: boolean
   /** The solar day the prayer belongs to. Isha after midnight belongs to the evening before. */
@@ -173,13 +178,14 @@ export interface Moment {
 export function phaseAt(utc: number, lat: number, lon: number): Moment {
   const t = timesFor(utc, lat, lon)
   const e = t.estimated
-  const is = (phase: Phase, estimated: boolean, day = t.day): Moment => ({ phase, estimated, both: phase === 'asr' && t.asr === t.dhuhr, day })
-  if (utc < t.fajr) return is('isha', e.fajr, t.day - 1)
-  if (utc < t.sunrise) return is('fajr', e.fajr)
-  if (utc < t.dhuhr) return is('forenoon', e.sun)
-  if (utc < t.asr) return is('dhuhr', e.sun)
-  if (utc < t.sunset) return is('asr', e.sun)
-  if (utc < t.maghrib) return is('sunset', e.sun)
-  if (utc < t.isha) return is('maghrib', e.isha)
-  return is('isha', e.isha)
+  const is = (phase: Phase, estimated: boolean, endEstimated: boolean, twilight = false, day = t.day): Moment =>
+    ({ phase, estimated, endEstimated, twilight, both: phase === 'asr' && t.asr === t.dhuhr, day })
+  if (utc < t.fajr) return is('isha', e.isha, e.fajr, e.fajr, t.day - 1)
+  if (utc < t.sunrise) return is('fajr', e.fajr, e.sun, e.fajr)
+  if (utc < t.dhuhr) return is('forenoon', e.sun, e.sun)
+  if (utc < t.asr) return is('dhuhr', e.sun, e.sun)
+  if (utc < t.sunset) return is('asr', e.sun, e.sun)
+  if (utc < t.maghrib) return is('sunset', e.sun, e.sun)
+  if (utc < t.isha) return is('maghrib', e.sun, e.isha, e.isha)
+  return is('isha', e.isha, e.fajr, e.isha)
 }
