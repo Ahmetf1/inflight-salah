@@ -33,6 +33,7 @@
   <div class="stage"><Globe /></div>
   <main>
     <div class="bar">
+      <span class="beta">Beta</span>
       <p class={['small status', { ok: offline.status === 'ready' }]} role="status">{status}</p>
       <button class="link small" lang={lang.code === 'tr' ? 'en' : 'tr'} onclick={switchLanguage}>{t().language}</button>
     </div>
@@ -57,8 +58,10 @@
   .has .stage { height: 46svh; }
   main { display: grid; gap: 14px; align-content: start; max-width: 560px; margin: 0 auto; padding: 4px max(14px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
   main > :global(*) { min-width: 0; }
-  .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .status { color: var(--alert); }
+  .bar { display: flex; align-items: center; gap: 12px; }
+  .bar .link { flex: none; }
+  .beta { flex: none; padding: 2px 9px; border: 1px solid var(--soft); border-radius: 99px; font-size: 0.8125rem; font-weight: 650; }
+  .status { flex: 1; color: var(--alert); }
   .status.ok { color: var(--qibla); }
   h1 { font-size: 1.5rem; line-height: 1.2; font-weight: 680; letter-spacing: -0.01em; }
   h1 span { color: var(--soft); }
