@@ -102,8 +102,9 @@ const [SLOWEST, FASTEST] = [0.6, 1.25]
 const HOLDING_KM = 500
 // Planes hardly ever leave this early, so a position that needs it belongs to another flight.
 const EARLY = 30 * MIN
-// A take-off time from the passenger, or a position from the seat screen, may be off by this much.
 const ROUNDING_KM = 200
+// Minutes by which an earlier position may move the take-off forward: without doubt, and at most.
+const [LEAD_LIKELY, LEAD_POSSIBLE] = [15, 90]
 // Between two positions this close in time the plane flew straight.
 const STRAIGHT_MINUTES = 60
 
@@ -201,24 +202,25 @@ function credible(plan: Plan, takeoff: number, fix: Fix): Seen[] {
   const earliest = plan.turn ? takeoff + plan.turn.at * MIN : takeoff
   const seen = (plan.trail ?? []).filter((p): p is Fix & Seen => !!p.at && p.utc > earliest && p.utc < fix.utc)
   const canReach = (a: Seen, b: Seen) => distanceKm(a.at, b.at) <= FASTEST_KM_PER_MINUTE * (minutes(a, b) + 1)
-  const canStart = (p: Seen) =>
-    !!plan.turn || (plan.confirmed ? distanceKm(plan.from, p.at) <= FASTEST_KM_PER_MINUTE * ((p.utc - takeoff) / MIN) + ROUNDING_KM : latestTakeoff(plan.from, p) >= takeoff - EARLY)
+  // A take-off time that was given too late must not outvote a position, only decide between two that disagree.
+  const lead = (p: Seen) => (plan.turn ? 0 : (takeoff - latestTakeoff(plan.from, p)) / MIN)
   const from = plan.turn ? plan.turn.at / plan.minutes : 0
   const average = lengthKm(plan.route, from) / (plan.minutes * (1 - from))
   const canEnd = (p: Seen) => {
     if (fix.at) return canReach(p, { utc: fix.utc, at: fix.at })
     const [km, left] = [distanceKm(p.at, plan.to), minutes(p, fix) + (fix.remaining ?? 0)]
-    return km <= FASTEST * average * left + ROUNDING_KM && km >= SLOWEST * average * left - HOLDING_KM
+    // The planned flight time may be wrong as well.
+    return km <= FASTEST * Math.max(average, KM_PER_MINUTE) * left + ROUNDING_KM && km >= SLOWEST * Math.min(average, KM_PER_MINUTE) * left - HOLDING_KM
   }
-  const runs: Seen[][] = []
-  let best: Seen[] = []
+  const runs: { score: number; places: Seen[] }[] = []
+  let best = { score: 0, places: [] as Seen[] }
   seen.forEach((p, i) => {
-    let run: Seen[] | undefined = canStart(p) ? [] : undefined
-    for (let j = 0; j < i; j++) if (runs[j].length && runs[j].length >= (run?.length ?? 0) && canReach(seen[j], p)) run = runs[j]
-    runs.push(run ? [...run, p] : [])
-    if (runs[i].length >= best.length && canEnd(p)) best = runs[i]
+    let run = { score: lead(p) <= LEAD_LIKELY ? 0.5 : lead(p) <= LEAD_POSSIBLE ? 0 : -Infinity, places: [] as Seen[] }
+    for (let j = 0; j < i; j++) if (runs[j].score >= run.score && canReach(seen[j], p)) run = runs[j]
+    runs.push({ score: run.score + 1, places: [...run.places, p] })
+    if (runs[i].score >= best.score && canEnd(p)) best = runs[i]
   })
-  return best
+  return best.places
 }
 
 export function buildPath(plan: Plan): Path {
@@ -242,10 +244,11 @@ export function buildPath(plan: Plan): Path {
   }
 
   const earlier = credible(plan, takeoff, fix)
-  if (!turn && !plan.confirmed) takeoff = Math.min(takeoff, ...earlier.map((p) => latestTakeoff(plan.from, p)))
+  if (!turn) takeoff = Math.min(takeoff, ...earlier.map((p) => latestTakeoff(plan.from, p)))
   const minute = (utc: number) => Math.max(1, Math.floor((utc - takeoff) / MIN))
   const flown = fix.at ? minute(fix.utc) : Math.max(1, Math.round((fix.utc - takeoff) / MIN))
-  const places = earlier.map((p): Place => ({ i: minute(p.utc), at: p.at })).filter((p, n, all) => p.i > (turn?.at ?? 0) && p.i < (all[n + 1]?.i ?? flown))
+  // The time left may be entered in the same minute as a position.
+  const places = earlier.map((p): Place => ({ i: minute(p.utc), at: p.at })).filter((p, n, all) => p.i > (turn?.at ?? 0) && p.i < (all[n + 1]?.i ?? (fix.at ? flown : flown + 1)))
   if (fix.at) places.push({ i: flown, at: fix.at })
   const last = places.at(-1)
 

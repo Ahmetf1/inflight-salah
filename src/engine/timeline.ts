@@ -188,26 +188,35 @@ export function timeline(path: Path): Segment[] {
       .filter(([a, b]) => b - a >= BREAK).sort((x, y) => x[0] - y[0])
     // What such a path says about the moment at which this time begins here.
     let [late, still]: [number | null, number | null] = [null, null]
+    const ending = s.phase === 'sunset' ? 'asr' : s.phase === 'forenoon' ? 'fajr' : null
+    let later = 0
     if (s.start > path.start)
       for (const o of others) {
+        // Morning can last for hours, so Fajr may also come in, or come back, on such a path meanwhile.
+        if (ending === 'fajr' && main[i - 1].phase === ending)
+          for (const x of o) if (same(x, main[i - 1]) && x.end > s.start && (x.start <= s.start || !main.slice(i).some((m) => same(m, x)))) still = Math.max(still ?? 0, x.end)
         const k = o.findIndex((x) => x.start <= s.start && x.end > s.start)
         if (k < 0 || o[k].phase === s.phase) continue
         const next = o.slice(k).find((x) => x.phase === s.phase)
         const ended = o.slice(0, k).findLast((x) => same(x, s))
         // There it may also have come and gone already.
         if (ended && s.start - ended.end < (next?.start ?? Infinity) - s.start) breaks.unshift([s.start, Math.min(s.end, next?.start ?? s.end)])
-        else late = Math.max(late ?? 0, next && next.start < s.end ? next.start : Infinity)
-        const ending = s.phase === 'sunset' ? 'asr' : s.phase === 'forenoon' ? 'fajr' : null
+        else {
+          const begins = next && next.start < s.end ? next.start : Infinity
+          late = Math.max(late ?? 0, begins)
+          if (Number.isFinite(begins) && begins - s.start >= SAME) later++
+        }
         if (o[k].phase === ending && main[i - 1].phase === ending) still = Math.max(still ?? 0, o[k].end)
       }
     // Nothing begins before the time ahead of it, and a prayer that comes round again not before it had ended.
     const before = main.slice(0, i).findLast((m) => same(m, s))
+    const latest = Math.max(starts.high, later && late && Number.isFinite(late) ? late : 0)
     out.push({
       phase: s.phase, start: s.start, end: s.end, nth: s.nth, day: s.day, both: s.both, estimated: s.estimated, endEstimated: s.endEstimated,
-      startRange: [Math.max(starts.low, out[i - 1]?.startRange[0] ?? path.start, before?.end ?? 0), starts.high],
+      startRange: [Math.max(starts.low, out[i - 1]?.startRange[0] ?? path.start, before?.end ?? 0), latest],
       endRange: [Math.max(ends.low, s.start), ends.high],
       breaks, late, still,
-      uncertain: starts.found < others.length,
+      uncertain: starts.found + later < others.length,
       at: positionAt(path, s.start),
     })
   })

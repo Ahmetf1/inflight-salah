@@ -38,6 +38,8 @@
   const latest = $derived(doubt && Number.isFinite(now!.late) ? clock(now!.late!) : '')
   // Likewise, the prayer before this time may still be in.
   const still = $derived(now?.still && now.still - flight.at >= 10 * MIN ? clock(now.still) : '')
+  // Once the next prayer may have begun, "has not begun" and "no prayer time is in" say too much. The line with its range is enough.
+  const open = $derived((!!next && next.startRange[0] <= flight.at) || (!still && !!first && first <= flight.at))
   const R = $derived(t().relig)
 </script>
 
@@ -64,9 +66,9 @@
 
     <div class="body">
       {#if waiting}{''}
-      {:else if now.phase === 'sunset'}<p>{still ? R.asrMayHaveEnded(still) : R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : still ? '' : R.sunHasSet} {maghribSoon ? R.maghribSoon : R.maghribNotYet}</p>
+      {:else if now.phase === 'sunset'}<p>{still ? R.asrMayHaveEnded(still) : R.asrEnded} {sunUp ? R.sunMayBeUp : highest < -0.9 ? R.noSunToday : still ? '' : R.sunHasSet} {maghribSoon ? R.maghribSoon : open ? '' : R.maghribNotYet}</p>
       {:else if isPrayer(now.phase)}<p>{doubt ? R.mayHaveBegun(now.both, latest) : now.both ? R.begunBoth : R.begun}</p>
-      {:else}<p>{still ? R.fajrMayHaveEnded(still) : R.none}</p>{/if}
+      {:else if still || !open}<p>{still ? R.fajrMayHaveEnded(still) : R.none}</p>{/if}
       {#if isPrayer(now.phase)}
         <p class="end">
           {#if lasts && early && early <= flight.at && !waiting}{t().mayHaveEndedOr}

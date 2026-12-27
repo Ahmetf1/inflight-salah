@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bearing, between, distanceKm, MAKKAH, move, type LatLon } from '../src/engine/geo'
-import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, type Fix, type Leg, type Plan } from '../src/engine/path'
+import { buildPath, directRoute, errorAt, flightPath, guessMinutes, positionAt, trackAt, variant, type Fix, type Leg, type Plan } from '../src/engine/path'
 import { qiblaFrom } from '../src/engine/qibla'
 import { MIN } from '../src/engine/sun'
 import { prayersOf, segmentAt, timeline } from '../src/engine/timeline'
@@ -259,6 +259,8 @@ describe('prayer times along a moving flight', () => {
             if (s.still !== null) ended++
             if (s.late !== null) expect(s.late, `${a}-${b} ${d} ${h} ${s.phase}`).toBeGreaterThan(s.start)
             if (s.still !== null) expect([s.phase === 'sunset' || s.phase === 'forenoon', s.still > s.start]).toEqual([true, true])
+            // The list and the card name the same latest moment.
+            if (s.late !== null && Number.isFinite(s.late)) expect(s.late - s.startRange[1], `${a}-${b} ${d} ${h} ${s.phase}`).toBeLessThan(10 * MIN)
           }
           // With a position from just now there is nothing to doubt for longer than a few minutes.
           const utc = p.takeoff + 400 * MIN
@@ -266,6 +268,18 @@ describe('prayer times along a moving flight', () => {
           if (now.start < utc - 60 * MIN) expect((now.late ?? 0) - utc, `${a}-${b} ${d} ${h} ${now.phase}`).toBeLessThan(15 * MIN)
         }
     expect([began > 20, ended > 10]).toEqual([true, true])
+  })
+
+  it('in the morning, does not rule out Fajr while it is in on a path beside the expected one', () => {
+    for (const [from, to, takeoff, minutes] of [[A.IST, [29.98, -95.34], '2027-11-21T04:10Z', 817], [A.SEA, A.IST, '2027-09-05T03:10Z', guessMinutes(A.SEA, A.IST)]] as [LatLon, LatLon, string, number][]) {
+      const path = buildPath({ from, to, takeoff: Date.parse(takeoff), confirmed: true, minutes, route: directRoute(from, to) })
+      const segments = timeline(path)
+      const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => timeline({ ...variant(path, x, y), errorKm: 0, slip: 0 }))
+      const morning = segments.findIndex((s, i) => s.phase === 'forenoon' && segments[i - 1]?.phase === 'fajr')
+      const ends = beside.flat().filter((s) => s.phase === 'fajr' && s.day === segments[morning - 1].day).map((s) => s.end)
+      expect(Math.max(...ends) - segments[morning].start).toBeGreaterThan(30 * MIN)
+      expect(Math.abs(segments[morning].still! - Math.max(...ends)) / MIN).toBeLessThan(5)
+    }
   })
 
   it('never returns a missing time anywhere on Earth, any time of year', () => {
@@ -326,6 +340,28 @@ describe('corrections', () => {
     const later = right(330)
     const x = buildPath({ ...p, trail: [typed(330, [later[0], -later[1]])], fix: left(333) })
     expect([x.start, x.known]).toEqual([p.takeoff, []])
+  })
+
+  it('a right position counts, also when a time was entered wrong or in the same minute', () => {
+    const plain = buildPath({ ...base, confirmed: true })
+    const after = (m: number, seconds = 0) => base.takeoff + m * MIN + seconds * 1000
+    const seen = (m: number, seconds = 0): Fix => ({ utc: after(m, seconds), source: 'seatmap', at: positionAt(plain, after(m, seconds)) })
+    const left = (m: number, seconds = 0): Fix => ({ utc: after(m, seconds), source: 'remaining', remaining: 640 - m })
+    const p = { ...base, confirmed: true }
+    for (const [name, x] of Object.entries({
+      'take-off 30 minutes late': buildPath({ ...p, takeoff: after(30), trail: [seen(120)], fix: left(125) }),
+      'take-off 45 minutes late': buildPath({ ...p, takeoff: after(45), trail: [seen(90)], fix: left(95) }),
+      'take-off 60 minutes late': buildPath({ ...p, takeoff: after(60), trail: [seen(120)], fix: left(125) }),
+      'arrival 3 hours late': buildPath({ ...p, minutes: 820, trail: [seen(320)], fix: left(325) }),
+      'same half minute': buildPath({ ...p, trail: [seen(120, 5)], fix: left(120, 20) }),
+      'over the half minute': buildPath({ ...p, trail: [seen(120, 20)], fix: left(120, 45) }),
+    })) {
+      expect(x.known.length, name).toBeGreaterThan(0)
+      const now = x.known.at(-1)! * MIN + x.start
+      expect(distanceKm(positionAt(x, now), positionAt(plain, now)), name).toBeLessThan(40)
+      expect(Math.abs(x.landing - plain.landing) / MIN, name).toBeLessThanOrEqual(2)
+      expect(Math.max(...x.points.slice(1).map((q, i) => distanceKm(q, x.points[i]))), name).toBeLessThan(26)
+    }
   })
 
   it('goes straight between two positions, also where the route bends there', () => {
