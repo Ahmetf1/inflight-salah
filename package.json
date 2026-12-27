@@ -1,0 +1,38 @@
+{
+  "name": "inflight-salah",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "data:tracks": "node scripts/build-tracks.mjs",
+    "data:diyanet": "node scripts/build-diyanet.mjs --refresh && vitest run tests/diyanet.test.ts",
+    "data:places": "node scripts/build-places.mjs",
+    "data:globe": "node scripts/build-globe.mjs && node scripts/build-isha-zone.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/topojson-client": "^3.1.5",
+    "sharp": "^0.35.6",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "topojson-client": "^3.1.0",
+    "typescript": "^7.1.2",
+    "tz-lookup": "^6.1.25",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "world-atlas": "^2.0.2"
+  }
+}

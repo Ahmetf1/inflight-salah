@@ -1,0 +1,55 @@
+:root {
+  color-scheme: dark;
+  --ink: #0b0e18;
+  --panel: #131828;
+  --raised: #1b2236;
+  --line: #2a3350;
+  --text: #edf0fa;
+  --soft: #a7b0cc;
+  --qibla: #54e0b0;
+  --alert: #ffb454;
+  --error: #ff8f8f;
+  --radius: 14px;
+  font-family: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h2 { font-size: 1.0625rem; font-weight: 650; }
+a { color: inherit; text-underline-offset: 3px; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+time, .num { font-variant-numeric: tabular-nums; }
+
+.btn {
+  min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); font-weight: 600;
+}
+.btn:hover { border-color: #45517a; }
+.btn.main { background: var(--text); border-color: var(--text); color: var(--ink); }
+.btn.main:hover { background: #fff; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.link:hover { color: var(--text); }
+
+.field { display: grid; gap: 6px; min-width: 0; }
+.field > span, .label { font-size: 0.875rem; font-weight: 600; color: var(--soft); }
+input:not([type='range']), select {
+  width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink);
+}
+input::placeholder { color: #7681a3; }
+.soft { color: var(--soft); }
+.small { font-size: 0.875rem; }
+.error { color: var(--error); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.card { padding: 18px; border-radius: var(--radius); background: var(--panel); display: grid; gap: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
