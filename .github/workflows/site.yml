@@ -1,0 +1,62 @@
+name: Update data and publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 6 * * *' # daily, after adsb.lol publishes the previous day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+
+      # Tracks build up from day to day, so they live in the cache and not in the repository.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            public/tracks
+            .cache/tracks-open.json
+          key: tracks-${{ github.run_id }}
+          restore-keys: tracks-
+      - name: Collect yesterday's routes
+        if: github.event_name != 'push'
+        # The archive is sometimes late. The site still works with older routes.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun run data:tracks
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'push'
+        with:
+          path: |
+            public/tracks
+            .cache/tracks-open.json
+          key: tracks-${{ github.run_id }}
+
+      # Stops here, and leaves the old site up, if Diyanet's tables no longer match our calculation.
+      - name: Compare with Diyanet's current tables
+        run: bun run data:diyanet
+      - run: bun run check
+      - run: bun run test
+      - run: bun run build
+      - name: Publish to Netlify
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: bunx netlify-cli@26 deploy --prod --no-build --dir dist

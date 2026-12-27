@@ -1,6 +1,6 @@
 // Daily job: turns adsb.lol's public flight archive (ODbL 1.0) into small route files.
 // Streams the archive, keeps nothing on disk, and only opens aircraft registered in the chosen countries.
-//   node scripts/build-tracks.mjs [YYYY-MM-DD ...]   default: yesterday (UTC)
+//   node scripts/build-tracks.mjs [YYYY-MM-DD ...]   default: every day since the last run, at most three
 // Writes public/tracks/FROM-TO.json. Flights still in the air at midnight are carried to the next day's run
 // through .cache/tracks-open.json.
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
@@ -22,13 +22,27 @@ const out = new URL('../public/tracks/', import.meta.url)
 const openFile = new URL('../.cache/tracks-open.json', import.meta.url)
 const airports = JSON.parse(await readFile(new URL('../src/data/airports.json', import.meta.url))).list
 const days = process.argv.slice(2)
-if (!days.length) days.push(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10))
+if (!days.length) {
+  let updated = ''
+  try { updated = JSON.parse(await readFile(new URL('index.json', out))).updated } catch {}
+  for (let ago = 3; ago >= 1; ago--) {
+    const day = new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
+    if (day > updated) days.push(day)
+  }
+  if (!days.length) {
+    console.log(`Already up to date (${updated})`)
+    process.exit(0)
+  }
+}
+
+class NotPublished extends Error {}
 
 async function* archive(day) {
   const tag = `v${day.replaceAll('-', '.')}-planes-readsb-prod-0`
   const api = `https://api.github.com/repos/adsblol/globe_history_${day.slice(0, 4)}/releases/tags/${tag}`
   const headers = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}
   const res = await fetch(api, { headers })
+  if (res.status === 404) throw new NotPublished(`${tag} is not published yet`)
   if (!res.ok) throw new Error(`${tag}: HTTP ${res.status}`)
   const parts = (await res.json()).assets.filter((a) => a.name.includes('.tar')).sort((a, b) => a.name.localeCompare(b.name))
   if (!parts.length) throw new Error(`${tag}: no archive files`)
@@ -96,6 +110,7 @@ const wanted = (name) => {
 }
 
 let open = {}
+let done = null
 try { open = JSON.parse(await readFile(openFile)) } catch {}
 const flights = []
 const rejected = { falsePosition: 0, tooLong: 0 }
@@ -167,21 +182,31 @@ for (const day of days) {
   const carried = open
   open = {}
   const started = Date.now()
-  for await (const [name, gz] of tar(archive(day), wanted)) {
-    seen++
-    const hex = name.slice(-11, -5)
-    let data
-    try { data = JSON.parse(gz[0] === 0x1f ? gunzipSync(gz) : gz) } catch { continue }
-    try {
-      follow(hex, data, carried[hex])
-    } catch (e) {
-      if (++broken > seen * 0.02 + 5) throw e
+  try {
+    for await (const [name, gz] of tar(archive(day), wanted)) {
+      seen++
+      const hex = name.slice(-11, -5)
+      let data
+      try { data = JSON.parse(gz[0] === 0x1f ? gunzipSync(gz) : gz) } catch { continue }
+      try {
+        follow(hex, data, carried[hex])
+      } catch (e) {
+        if (++broken > seen * 0.02 + 5) throw e
+      }
     }
+  } catch (e) {
+    if (!(e instanceof NotPublished)) throw e
+    // Keep what the earlier days gave. The next run continues from here.
+    console.warn(e.message)
+    open = carried
+    break
   }
+  done = day
   console.log(`${day}: ${seen} aircraft, ${flights.length} flights so far, ${Object.keys(open).length} still flying, ${broken} unreadable, ${Math.round((Date.now() - started) / 1000)} s`)
   if (!seen) throw new Error(`${day}: no matching aircraft, has the archive format changed?`)
 }
 
+if (!done) process.exit(0)
 await mkdir(out, { recursive: true })
 await mkdir(new URL('../.cache/', import.meta.url), { recursive: true })
 const byRoute = new Map()
@@ -203,6 +228,6 @@ for (const [route, fresh] of byRoute) {
 }
 await writeFile(openFile, JSON.stringify(open))
 const files = (await readdir(out)).filter((f) => /^[A-Z]{3}-[A-Z]{3}\.json$/.test(f))
-await writeFile(new URL('index.json', out), JSON.stringify({ updated: days.at(-1), routes: files.map((f) => f.slice(0, 7)) }))
+await writeFile(new URL('index.json', out), JSON.stringify({ updated: done, routes: files.map((f) => f.slice(0, 7)) }))
 console.log(`Rejected: ${rejected.falsePosition} with a false position, ${rejected.tooLong} too long for the distance`)
 console.log(`${byRoute.size} routes updated, ${files.length} in total`)

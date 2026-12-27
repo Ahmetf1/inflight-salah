@@ -24,7 +24,7 @@ bun run check      # types
 
 | Command | When | What it does |
 |---|---|---|
-| `bun run data:tracks` | daily | Adds yesterday's Turkish flights from adsb.lol. Streams about 2.3 GB, stores about 1.5 MB. |
+| `bun run data:tracks` | daily | Adds the flights of Turkish airlines from adsb.lol for every day since the last run, at most three. Streams about 2.3 GB per day, stores about 2 MB. |
 | `bun run data:diyanet` | daily | Downloads Diyanet's tables again and fails if our calculation no longer matches. |
 | `bun run data:places` | now and then | Airports and airline codes. |
 
@@ -37,4 +37,4 @@ bun run build
 netlify deploy --prod --no-build --dir dist
 ```
 
-`.github/workflows/site.yml` is meant to run the first two jobs every day and publish the result to Netlify. It needs two repository secrets, `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`, and has not run yet.
+`.github/workflows/site.yml` runs the first two jobs every day and publishes the result to Netlify. It uses two repository secrets, `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. The job stops working when the token expires. It also publishes every push to `main`.
