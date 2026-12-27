@@ -92,12 +92,16 @@ export async function backupImage(): Promise<Blob | null> {
   const has = (test: (x: Segment) => boolean) => columns.some((c) => c.segments.some(test))
   const R = t().relig
   const ours = (x: Segment) => x.estimated && x.at[0] < 0 && (x.phase === 'fajr' || x.phase === 'isha')
-  const notes = [
-    has((x) => x.phase === 'maghrib' && sunHighest(x.start, x.at[0]) >= -5) && `${t().phase.maghrib}: ${R.maghribNote}`,
-    has((x) => x.nth > 0) && `“${t().again}”: ${R.returned}`,
+  const estimates = [
     has((x) => x.estimated && !ours(x)) && R.estimated,
     ...(['maghrib', 'isha'] as const).map((p) => has((x) => x.phase === p && x.endEstimated && !x.estimated && x.at[0] >= 0) && R.endEstimated(t().phase[p])),
     has((x) => ours(x) || (x.at[0] < 0 && x.endEstimated && x.phase === 'maghrib')) && R.ownEstimate,
+  ].filter(Boolean)
+  const notes = [
+    has((x) => x.phase === 'maghrib' && sunHighest(x.start, x.at[0]) >= -5) && `${t().phase.maghrib}: ${R.maghribNote}`,
+    has((x) => x.nth > 0) && `“${t().again}”: ${R.returned}`,
+    ...estimates,
+    estimates.length > 0 && R.whyEstimated,
     R.disclaimer,
   ]
   for (const word of notes.filter(Boolean).join(' ').split(' ')) {

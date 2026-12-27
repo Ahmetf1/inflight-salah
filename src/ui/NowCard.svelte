@@ -83,7 +83,7 @@
 
     {#if (now.phase === 'maghrib' || now.phase === 'sunset') && !sunNeverSeen}<p class="note">{R.maghribNote}</p>{/if}
     {#if now.nth > 0 && isPrayer(now.phase)}<p class="note">{R.returned}</p>{/if}
-    {#if estimate}<p class="note">{estimate}</p>{/if}
+    {#if estimate}<p class="note">{estimate} {R.whyEstimated}</p>{/if}
 
     <div class="next">
       {#if next}
