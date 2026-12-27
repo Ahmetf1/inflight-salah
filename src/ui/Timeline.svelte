@@ -1,8 +1,7 @@
 <script lang="ts">
   import { MIN } from '../engine/sun'
-  import { isPrayer } from '../engine/timeline'
   import { flight } from '../flight/store.svelte'
-  import { city, span, t } from '../text/index.svelte'
+  import { city, segmentName, span, t } from '../text/index.svelte'
   import { clock, clockCity, shown } from './clock.svelte'
   import { phaseColor } from './colors'
 
@@ -40,7 +39,7 @@
       <li class={{ now: flight.at >= s.start && flight.at < s.end }}>
         <button onclick={() => (flight.chosen = Math.max(s.start, path.start))}>
           <i style:background={phaseColor[s.phase]} style:width="{Math.max(4, ((s.end - s.start) / total) * 72)}px"></i>
-          <span class="name">{t().phase[s.phase]}{#if isPrayer(s.phase) && flight.isPrayed(s.phase)}<span class="done" title={t().prayed}>✓</span>{/if}
+          <span class="name">{segmentName(s)}{#if flight.isPrayed(s)}<span class="done" title={t().prayed}>✓</span>{/if}
             {#if s.uncertain && !first}<small>{t().mayNot}</small>{/if}</span>
           <span class="when num">{#if first}<span class="soft">{t().atTakeoff}</span>{:else}{clock(s.start)}{#if wide}<small>{clock(s.startRange[0])}–{clock(s.startRange[1])}</small>{/if}{/if}</span>
         </button>

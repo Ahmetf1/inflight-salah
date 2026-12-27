@@ -1,7 +1,8 @@
 // Downloads Diyanet's published yearly tables and writes:
 //   tests/fixtures/diyanet.json        published times, used to check our calculation
-//   src/engine/data/diyanet-north.json Fajr and Isha gaps by latitude and day, 45N and up
+//   src/engine/data/diyanet-north.json Fajr and Isha gaps by latitude and day, 44.65N and up
 // Run: node scripts/build-diyanet.mjs [--refresh]
+// If Diyanet's site does not answer, the bundled tables stay as they are and the run still succeeds.
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const BASE = 'https://namazvakitleri.diyanet.gov.tr/tr-TR'
@@ -15,6 +16,7 @@ const OCEAN = [
 ].map(([id, lat]) => [id, `Atlantic ${lat}N 30W`, lat, -30])
 
 const NORTH = [
+  [9083, 'Halifax', 44.65, -63.58],
   [14347, 'Kalmar', 56.663, 16.357], [14320, 'Goteborg', 57.709, 11.975],
   [14361, 'Linkoping', 58.411, 15.622], [14351, 'Stockholm', 59.329, 18.069],
   [15702, 'Oslo', 59.914, 10.752], [14339, 'Gavle', 60.675, 17.141],
@@ -37,20 +39,32 @@ const CHECK = [
   [16710, 'Dunedin', -45.874, 170.504],
   [9541, 'Istanbul', 41.005, 28.977], [32135, 'Atlantic 44N 30W', 44, -30],
   [27097, 'Atlantic 0N 0E', 0, 0],
+  // Edges of the area where Isha uses 16 degrees.
+  [14693, 'Palermo', 38.116, 13.361], [14001, 'Hong Kong', 22.28, 114.16],
+  [16130, 'Derbent', 42.06, 48.29], [15353, 'Fort-de-France', 14.61, -61.07],
 ]
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+
+class NoAnswer extends Error {}
 
 async function page(id) {
   const file = new URL(`${id}.html`, CACHE)
   if (!refresh) {
     try { return await readFile(file, 'utf8') } catch {}
   }
-  const res = await fetch(`${BASE}/${id}/x-icin-namaz-vakti`, { signal: AbortSignal.timeout(45_000) })
-  if (!res.ok) throw new Error(`Diyanet ${id}: HTTP ${res.status}`)
-  const html = await res.text()
-  await writeFile(file, html)
-  return html
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(`${BASE}/${id}/x-icin-namaz-vakti`, { signal: AbortSignal.timeout(45_000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const html = await res.text()
+      await writeFile(file, html)
+      return html
+    } catch (e) {
+      if (attempt === 3) throw new NoAnswer(`Diyanet ${id}: ${e.message}`)
+      await new Promise((done) => setTimeout(done, attempt * 5000))
+    }
+  }
 }
 
 // Minutes after local midnight, or null where Diyanet prints an unusable value such as "1.00:".
@@ -89,11 +103,21 @@ async function load(places) {
 }
 
 await mkdir(CACHE, { recursive: true })
-const all = await load([...OCEAN, ...NORTH, ...CHECK])
-const dates = Object.keys(all[0].days).sort()
-const year = dates.at(-1).slice(0, 4)
-const inYear = dates.filter((d) => d.startsWith(year))
-if (inYear.length !== 365) throw new Error(`${year} has ${inYear.length} days in the table, expected 365`)
+const all = await load([...OCEAN, ...NORTH, ...CHECK]).catch((e) => {
+  if (!(e instanceof NoAnswer)) throw e
+  console.warn(`${e.message}. Keeping the bundled tables.`)
+  process.exit(0)
+})
+// The latest year that every place has in full. Around New Year some pages change before others.
+const daysIn = (y) => (new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1 ? 366 : 365)
+const complete = (p, y) => Object.keys(p.days).filter((d) => d.startsWith(`${y}-`)).length === daysIn(y)
+const years = [...new Set(all.flatMap((p) => Object.keys(p.days).map((d) => +d.slice(0, 4))))].sort()
+const year = years.findLast((y) => all.every((p) => complete(p, y)))
+if (!year) throw new Error(`No year is complete for every place (${years.join(', ')})`)
+for (const p of all) p.days = Object.fromEntries(Object.entries(p.days).filter(([d]) => d.startsWith(`${year}-`)).sort(([a], [b]) => a.localeCompare(b)))
+const dates = Object.keys(all[0].days)
+// The engine's table has 365 days, so it leaves out 29 February.
+const inYear = dates.filter((d) => !d.endsWith('-02-29'))
 
 const gap = (from, to) => (from == null || to == null ? null : (to - from + 1440) % 1440)
 const used = new Set([...OCEAN, ...NORTH].map(([id]) => id))
@@ -107,7 +131,7 @@ const rows = all.filter((p) => used.has(p.id)).map((p) => ({
 await writeFile(new URL('../tests/fixtures/diyanet.json', import.meta.url),
   JSON.stringify({ source: BASE, used: [...used], columns: ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'], places: all }))
 await writeFile(new URL('../src/engine/data/diyanet-north.json', import.meta.url),
-  JSON.stringify({ source: `Diyanet İşleri Başkanlığı, ${BASE}`, year: +year, rows }))
+  JSON.stringify({ source: `Diyanet İşleri Başkanlığı, ${BASE}`, year, rows }))
 
 console.log(`${all.length} places, ${dates[0]} to ${dates.at(-1)}`)
 for (const r of rows) {

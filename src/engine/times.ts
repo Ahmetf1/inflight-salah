@@ -1,5 +1,5 @@
 import north from './data/diyanet-north.json'
-import isha16 from './data/isha16.json'
+import zone from './data/isha16.json'
 import { DAY, MIN, RAD, sunAt, wrap180, type Sun } from './sun'
 
 /**
@@ -16,6 +16,8 @@ export interface DayTimes {
   isha: number
   /** Fajr or Isha is not the plain sun-angle time, because the sign is missing or Diyanet estimates it. */
   estimated: { fajr: boolean; isha: boolean; sun: boolean }
+  /** The solar day these times belong to, counted from 1970 in local solar time. */
+  day: number
 }
 
 export type Phase = 'fajr' | 'forenoon' | 'dhuhr' | 'asr' | 'sunset' | 'maghrib' | 'isha'
@@ -27,9 +29,12 @@ const FAJR = -18
 // Diyanet never lets a day or a night be shorter than five hours.
 const SHORTEST = 300
 const LONGEST = 1140
-const TABLE_FROM = 45
-
 const rows = north.rows
+// Below this the plain sun angles match Diyanet. From the first table row up, its own tables are used.
+const ANGLES_TO = 44
+const TABLE_FROM = rows[0].lat
+// Our own estimate near the pole in summer, so that Asr is not skipped where its sign comes too late.
+const ASR_LEAST = 60
 const sunCache = new Map<number, Sun>()
 
 function sunOn(day: number): Sun {
@@ -69,18 +74,16 @@ function tableGap(kind: 'fajr' | 'isha', lat: number, n: number): number {
 }
 
 function ishaAngle(lat: number, lon: number): number {
-  if (lat < 0 || lat >= TABLE_FROM) return -17
-  const x = wrap180(lon)
-  for (const ring of isha16 as number[][][]) {
-    let inside = false
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, yi] = ring[i]
-      const [xj, yj] = ring[j]
-      if (yi > lat !== yj > lat && x < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside
-    }
-    if (inside) return -16
+  if (lat < 0 || lat >= 45) return -17
+  // Each row of the grid lists the columns where the 16 degree area starts and stops.
+  const row = zone.rows[Math.floor(lat / zone.step)]
+  const x = Math.floor((wrap180(lon) + 180) / zone.step)
+  let inside = false
+  for (const edge of row) {
+    if (edge > x) break
+    inside = !inside
   }
-  return -17
+  return inside ? -16 : -17
 }
 
 /** Times for the solar day around `utc` at this point, meaning the day whose noon is nearest. */
@@ -112,19 +115,22 @@ export function timesFor(utc: number, lat: number, lon: number): DayTimes {
   }
   const sunset = maghrib - TEMKIN.maghrib * MIN
 
-  // Asr starts when a shadow has grown by the height of its object. With no usable sun it starts with Dhuhr.
+  // Asr starts when a shadow has grown by the height of its object. Where the sun does not rise it starts
+  // with Dhuhr, as in Diyanet's tables. Near the pole in summer the sun never gets low enough for it.
   const asrAlt = Math.atan(1 / (1 + Math.tan(Math.min(89.9, Math.abs(lat - dec)) * RAD))) / RAD
-  const asrAngle = Math.abs(lat - dec) < 90 ? hourAngle(asrAlt, lat, dec) : NaN
-  const asr = Number.isNaN(asrAngle) ? dhuhr : Math.max(dhuhr, Math.min(sunset, noon + (asrAngle + TEMKIN.asr) * MIN))
+  const asrAngle = hourAngle(asrAlt, lat, dec)
+  const asrBySun = Number.isNaN(asrAngle) ? Infinity : noon + (asrAngle + TEMKIN.asr) * MIN
+  const asrLatest = clamped && lat * dec > 0 ? sunset - ASR_LEAST * MIN : sunset
+  const asr = 90 - Math.abs(lat - dec) <= asrAlt ? dhuhr : Math.max(dhuhr, Math.min(asrLatest, asrBySun))
 
   // Gaps by sun angle, measured from Diyanet's sunrise and Maghrib.
   const angleFajr = (sunrise - (noon - hourAngle(FAJR, lat, dec) * MIN)) / MIN
   const angleIsha = (noon + hourAngle(ishaAngle(lat, lon), lat, dec) * MIN - maghrib) / MIN
   let fajrGap = angleFajr
   let ishaGap = angleIsha
-  if (lat > TABLE_FROM - 1) {
-    // Between 44N and 45N, ease from the sun angle to Diyanet's table so times do not jump.
-    const w = Math.min(1, lat - (TABLE_FROM - 1))
+  if (lat > ANGLES_TO) {
+    // Ease from the sun angle to Diyanet's table so times do not jump.
+    const w = Math.min(1, (lat - ANGLES_TO) / (TABLE_FROM - ANGLES_TO))
     const n = tableDay(day)
     fajrGap = angleFajr * (1 - w) + tableGap('fajr', lat, n) * w
     ishaGap = angleIsha * (1 - w) + tableGap('isha', lat, n) * w
@@ -150,19 +156,30 @@ export function timesFor(utc: number, lat: number, lon: number): DayTimes {
       isha: clamped || !(Math.abs(ishaGap - angleIsha) < 12),
       sun: clamped,
     },
+    day,
   }
 }
 
+export interface Moment {
+  phase: Phase
+  estimated: boolean
+  /** Dhuhr and Asr begin together here, because the sun does not rise. Only with phase `asr`. */
+  both: boolean
+  /** The solar day the prayer belongs to. Isha after midnight belongs to the evening before. */
+  day: number
+}
+
 /** Which prayer time is in at this moment at this point. */
-export function phaseAt(utc: number, lat: number, lon: number): { phase: Phase; estimated: boolean } {
+export function phaseAt(utc: number, lat: number, lon: number): Moment {
   const t = timesFor(utc, lat, lon)
   const e = t.estimated
-  if (utc < t.fajr) return { phase: 'isha', estimated: e.fajr }
-  if (utc < t.sunrise) return { phase: 'fajr', estimated: e.fajr }
-  if (utc < t.dhuhr) return { phase: 'forenoon', estimated: e.sun }
-  if (utc < t.asr) return { phase: 'dhuhr', estimated: e.sun }
-  if (utc < t.sunset) return { phase: 'asr', estimated: e.sun }
-  if (utc < t.maghrib) return { phase: 'sunset', estimated: e.sun }
-  if (utc < t.isha) return { phase: 'maghrib', estimated: e.isha }
-  return { phase: 'isha', estimated: e.isha }
+  const is = (phase: Phase, estimated: boolean, day = t.day): Moment => ({ phase, estimated, both: phase === 'asr' && t.asr === t.dhuhr, day })
+  if (utc < t.fajr) return is('isha', e.fajr, t.day - 1)
+  if (utc < t.sunrise) return is('fajr', e.fajr)
+  if (utc < t.dhuhr) return is('forenoon', e.sun)
+  if (utc < t.asr) return is('dhuhr', e.sun)
+  if (utc < t.sunset) return is('asr', e.sun)
+  if (utc < t.maghrib) return is('sunset', e.sun)
+  if (utc < t.isha) return is('maghrib', e.isha)
+  return is('isha', e.isha)
 }

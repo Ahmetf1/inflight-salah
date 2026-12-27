@@ -9,13 +9,16 @@
   // svelte-ignore state_referenced_locally
   let time = $state(utcToLocal(flight.saved!.takeoff ?? flight.saved!.planned, flight.from!.tz).time)
 
-  /** The clock time nearest to the planned take-off, so a delay past midnight still works. */
+  // The passenger types a clock time only. Planes hardly ever leave early but can be many hours late.
+  const EARLIEST = 3 * 60 * MIN
+  const day = $derived(utcToLocal(s.planned, from.tz).date)
+  const tookOffOn = $derived(s.takeoff ? utcToLocal(s.takeoff, from.tz).date : day)
+
   function save(e: SubmitEvent) {
     e.preventDefault()
     if (!time) return
-    const day = utcToLocal(s.planned, from.tz).date
-    const options = [-1, 0, 1].map((d) => localToUtc(new Date(Date.parse(day) + d * DAY).toISOString().slice(0, 10), time, from.tz))
-    flight.setTakeoff(options.sort((a, b) => Math.abs(a - s.planned) - Math.abs(b - s.planned))[0])
+    const options = [-1, 0, 1, 2].map((d) => localToUtc(new Date(Date.parse(day) + d * DAY).toISOString().slice(0, 10), time, from.tz))
+    flight.setTakeoff(options.find((utc) => utc >= s.planned - EARLIEST)!)
   }
   function justNow() {
     const utc = Math.floor(Date.now() / MIN) * MIN
@@ -27,7 +30,8 @@
 <section class={['card', { ask: !s.takeoff }]}>
   <div>
     <h2>{t().tookOff}</h2>
-    {#if !s.takeoff}<p class="small soft">{t().notConfirmed}</p>{/if}
+    {#if !s.takeoff}<p class="small soft">{t().notConfirmed}</p>
+    {:else if tookOffOn !== day}<p class="small soft num">{tookOffOn}</p>{/if}
   </div>
   <form class="row" onsubmit={save}>
     <label class="field"><span>{t().localTime(city(from))}</span><input type="time" bind:value={time} required /></label>

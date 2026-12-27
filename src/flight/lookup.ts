@@ -41,19 +41,26 @@ const clockGap = (a: string, b: number) => {
   return Math.min(d, 1440 - d)
 }
 
+async function getTracks(file: string) {
+  const res = await fetch(`${import.meta.env.BASE_URL}tracks/${file}.json`, { signal: AbortSignal.timeout(12_000) })
+  if (!res.ok) throw new Error(`Tracks: HTTP ${res.status}`)
+  return res.json()
+}
+
 /**
  * The most recent real track for this flight. Falls back to another flight between the same
  * airports only if it left at a similar time, because routes change through the day.
+ * `route.unchecked` means the search itself failed, for example on Wi-Fi without internet.
  */
 export async function findRoute(from: Airport, to: Airport, takeoffUtc: number, callsign?: string): Promise<{ route: Route; minutes?: number }> {
   const direct = { route: directRoute(from.at, to.at) }
   let tracks: Track[]
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}tracks/${from.iata}-${to.iata}.json`, { signal: AbortSignal.timeout(12_000) })
-    if (!res.ok || !res.headers.get('content-type')?.includes('json')) return direct
-    tracks = (await res.json()).flights
+    const name = `${from.iata}-${to.iata}`
+    if (!((await getTracks('index')).routes as string[]).includes(name)) return direct
+    tracks = (await getTracks(name)).flights
   } catch {
-    return direct
+    return { route: { ...direct.route, unchecked: true } }
   }
   const left = Math.floor((takeoffUtc % 86_400_000) / 60_000)
   const best =
@@ -65,6 +72,7 @@ export async function findRoute(from: Airport, to: Airport, takeoffUtc: number, 
     route: {
       kind: 'track',
       flown: best.date,
+      sameFlight: best.callsign === callsign,
       points: [
         { f: 0, lat: from.at[0], lon: from.at[1] },
         ...best.points.slice(1, -1).map(([f, lat, lon]) => ({ f, lat, lon })),

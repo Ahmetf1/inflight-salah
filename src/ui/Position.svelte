@@ -20,8 +20,8 @@
   const north = $derived(ns ?? (place[0] >= 0 ? 'N' : 'S'))
   const east = $derived(ew ?? (place[1] >= 0 ? 'E' : 'W'))
   let far = $state<{ fix: Fix; km: number } | null>(null)
-  let done = $state('')
-  let error = $state('')
+  let done = $state(false)
+  let error = $state<'badTime' | 'badPosition' | null>(null)
   let other = $state<Airport | null>(null)
 
   const FAR_KM = 700
@@ -29,48 +29,56 @@
   function apply(fix: Fix) {
     flight.setFix(fix)
     far = null
-    error = ''
-    done = t().fixed
+    error = null
+    done = true
   }
   function byTime(e: SubmitEvent) {
     e.preventDefault()
-    done = ''
+    done = false
     const remaining = (hours ?? 0) * 60 + (mins ?? 0)
-    if (remaining < 1 || remaining > 1200) return void (error = t().badTime)
+    if (remaining < 1 || remaining > 1200) return void (error = 'badTime')
     apply({ utc: Date.now(), source: 'remaining', remaining })
   }
   function byPlace(e: SubmitEvent) {
     e.preventDefault()
-    done = ''
-    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return void (error = t().badPosition)
+    done = false
+    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return void (error = 'badPosition')
     const at: [number, number] = [Math.abs(lat) * (north === 'N' ? 1 : -1), Math.abs(lon) * (east === 'E' ? 1 : -1)]
     const fix: Fix = { utc: Date.now(), source: 'seatmap', at }
     const km = flight.distanceFromExpected(at)
-    error = ''
+    error = null
     if (km > FAR_KM) far = { fix, km }
     else apply(fix)
   }
 
   let watch = $state<number | null>(null)
-  let gps = $state('')
+  type Gps = 'gpsWait' | 'gpsNone' | 'gpsDenied' | 'gpsGround' | 'gpsRough' | { up: number | null; speed: number | null }
+  let gps = $state<Gps | null>(null)
+  const gpsText = $derived(
+    gps === null ? '' : typeof gps === 'string' ? t()[gps]
+    : t().gpsOk(gps.up === null ? '' : Math.round(gps.up).toLocaleString(), gps.speed === null ? '' : String(Math.round(gps.speed * 3.6))),
+  )
+  // Rougher than this is worse than the estimate from the take-off time.
+  const ROUGH_M = 25_000
   let lastUsed = 0
   function stopGps() {
     if (watch !== null) navigator.geolocation.clearWatch(watch)
     watch = null
-    gps = ''
+    gps = null
   }
   function startGps() {
-    if (!navigator.geolocation) return void (gps = t().gpsNone)
-    gps = t().gpsWait
+    if (!navigator.geolocation) return void (gps = 'gpsNone')
+    gps = 'gpsWait'
     watch = navigator.geolocation.watchPosition(
       ({ coords: c, timestamp }) => {
         // Some phones leave out speed and height. Then being far from both airports is enough.
         const at: [number, number] = [c.latitude, c.longitude]
         const away = Math.min(distanceKm(at, flight.from!.at), distanceKm(at, flight.to!.at)) > 100
         const flying = (c.speed ?? 0) > 70 || (c.altitude ?? 0) > 5000 || (c.speed === null && c.altitude === null && away && inAir)
-        if (!flying) return void (gps = t().gpsGround)
-        gps = t().gpsOk(c.altitude === null ? '' : Math.round(c.altitude).toLocaleString(), c.speed === null ? '' : String(Math.round(c.speed * 3.6)))
-        if (c.accuracy > 5000 || Date.now() - timestamp > 2 * MIN || Date.now() - lastUsed < 30_000) return
+        if (!flying) return void (gps = 'gpsGround')
+        if (c.accuracy > ROUGH_M) return void (gps = 'gpsRough')
+        gps = { up: c.altitude, speed: c.speed }
+        if (Date.now() - timestamp > 2 * MIN || Date.now() - lastUsed < 30_000) return
         lastUsed = Date.now()
         // Keep the timeline where the passenger left it while new readings arrive.
         const chosen = flight.chosen
@@ -78,7 +86,7 @@
         flight.chosen = chosen
       },
       (e) => {
-        gps = e.code === e.PERMISSION_DENIED ? t().gpsDenied : t().gpsNone
+        gps = e.code === e.PERMISSION_DENIED ? 'gpsDenied' : 'gpsNone'
         if (e.code === e.PERMISSION_DENIED) stopKeepMessage()
       },
       { enableHighAccuracy: true, timeout: 300_000, maximumAge: 15_000 },
@@ -89,7 +97,8 @@
     watch = null
   }
   onDestroy(stopKeepMessage)
-  const inAir = $derived(flight.now > flight.path!.start && flight.now < flight.path!.landing)
+  // The plane may land later than expected, so corrections stay possible after that.
+  const inAir = $derived(flight.now > flight.path!.start && !flight.over)
 </script>
 
 <section class="card">
@@ -100,7 +109,7 @@
 
   <div class="gps">
     <button class="btn" onclick={watch === null ? startGps : stopGps}>{watch === null ? t().gps : t().gpsStop}</button>
-    {#if gps}<p class="small" role="status">{gps}</p>{/if}
+    {#if gps}<p class="small" role="status">{gpsText}</p>{/if}
   </div>
 
   {#if inAir}
@@ -139,8 +148,8 @@
         <button class="btn" onclick={() => apply(far!.fix)}>{t().useAnyway}</button>
       </div>
     {/if}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if done}<p role="status">✓ {done}</p>{/if}
+    {#if error}<p class="error" role="alert">{t()[error]}</p>{/if}
+    {#if done}<p role="status">✓ {t().fixed}</p>{/if}
 
     <details>
       <summary>{t().diverted}</summary>

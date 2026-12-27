@@ -58,9 +58,9 @@ Rejected: FlightAware (public use from $100 a month), OpenSky (needs a written a
 
 Checked against a year of Diyanet's published tables:
 
-- **Below 45° latitude:** within one minute at every place tested, every day of 2027. Fajr 18°, sunrise and sunset 0.833°, Asr shadow factor 1. Fixed minutes: sunrise −7, Dhuhr +5, Asr +4, Maghrib +7.
+- **Below 44° latitude:** within one minute at every place tested, every day of 2027. Fajr 18°, sunrise and sunset 0.833°, Asr shadow factor 1. Fixed minutes: sunrise −7, Dhuhr +5, Asr +4, Maghrib +7.
 - **Isha is 17° in some countries and 16° in others** (Turkey 17°, United States 16°). We bundle a small country lookup. This rule is inferred from about 35 places.
-- **Above 45° north, mainly spring to autumn:** Diyanet uses estimated Fajr and Isha and has not published the formula. The common open-source library `adhan` is more than two hours off in London in June, so we do not use it. We interpolate between 27 rows taken from Diyanet's own tables, from 45° to 70° N. On cities left out of the table (London, Edinburgh, Helsinki, Anchorage and others) the average error was at most 2 minutes and the worst day 7. Beyond 70° we reuse the last row.
+- **Above 44° north, mainly spring to autumn:** Diyanet uses estimated Fajr and Isha and has not published the formula. The common open-source library `adhan` is more than two hours off in London in June, so we do not use it. We interpolate between 27 rows taken from Diyanet's own tables, from 45° to 70° N. On cities left out of the table (London, Edinburgh, Helsinki, Anchorage and others) the average error was at most 2 minutes and the worst day 7. Beyond 70° we reuse the last row.
 - **Far north:** Diyanet keeps each half of the day between 2.5 and 9.5 hours, measured from Dhuhr. We do the same.
 - **Far south:** Diyanet's tables have gaps. We use our own estimate, marked as ours.
 

@@ -33,17 +33,38 @@ const get = async (url) => {
 const [airports, airlines] = await Promise.all([get(AIRPORTS), get(AIRLINES)])
 
 // Airports the source lists under a suburb, by the city passengers know.
-const CITY = { SAW: 'Istanbul', MXP: 'Milan', BRU: 'Brussels', NRT: 'Tokyo', CGN: 'Cologne', BGY: 'Milan', STN: 'London', LTN: 'London', ORY: 'Paris', BVA: 'Paris', EWR: 'Newark, New York', ZRH: 'Zurich', KIX: 'Osaka', CRL: 'Brussels', HHN: 'Frankfurt' }
+const CITY = {
+  ADB: 'Izmir', COV: 'Adana', ISB: 'Islamabad', KUL: 'Kuala Lumpur', KNO: 'Medan', GOT: 'Gothenburg', SKP: 'Skopje', ATH: 'Athens',
+  VCE: 'Venice', MRS: 'Marseille', OTP: 'Bucharest', LYS: 'Lyon', CCS: 'Caracas', ECN: 'Nicosia', PRN: 'Pristina', TIA: 'Tirana',
+  TZL: 'Tuzla', DPS: 'Bali', MCT: 'Muscat', KWI: 'Kuwait',
+  SAW: 'Istanbul', MXP: 'Milan', BRU: 'Brussels', NRT: 'Tokyo', CGN: 'Cologne', BGY: 'Milan', STN: 'London', LTN: 'London', ORY: 'Paris', BVA: 'Paris', EWR: 'Newark, New York', ZRH: 'Zurich', KIX: 'Osaka', CRL: 'Brussels', HHN: 'Frankfurt',
+}
 
 const zones = []
 const zone = (tz) => (zones.includes(tz) ? zones.indexOf(tz) : zones.push(tz) - 1)
+
+// tz-lookup uses an old, coarse map, so the airport's country decides where it can.
+const ZONE = {
+  CJS: 'America/Ciudad_Juarez', CVN: 'America/Denver', PSG: 'America/Juneau', WRG: 'America/Juneau', GAM: 'America/Nome',
+  DIO: 'America/Nome', OKL: 'Asia/Jayapura', JCU: 'Africa/Ceuta',
+}
+const inCountry = (iso) => (iso === 'CN' ? ['Asia/Shanghai'] : new Intl.Locale(`und-${iso}`).getTimeZones?.() ?? [])
+const offsets = (tz) => [0, 6].map((month) => new Date(Date.UTC(2027, month, 15)).toLocaleString('en', { timeZone: tz, timeZoneName: 'longOffset' }).split(' ').at(-1)).join()
+const known = new Map()
+function zoneOf(iata, iso, lat, lon) {
+  if (!known.has(iso)) known.set(iso, inCountry(iso))
+  const own = known.get(iso)
+  const tz = ZONE[iata] ?? (own.length === 1 ? own[0] : tzlookup(lat, lon))
+  if (own.length && !own.some((z) => offsets(z) === offsets(tz))) throw new Error(`${iata}: ${tz} is not a time zone of ${iso}`)
+  return tz
+}
 const SIZE = { large_airport: 0, medium_airport: 1 }
 const list = airports
   .filter((a) => /^[A-Z]{3}$/.test(a.iata_code) && a.scheduled_service === 'yes')
   .sort((a, b) => (SIZE[a.type] ?? 2) - (SIZE[b.type] ?? 2) || a.iata_code.localeCompare(b.iata_code))
   .map((a) => {
     const [lat, lon] = [+(+a.latitude_deg).toFixed(3), +(+a.longitude_deg).toFixed(3)]
-    return [a.iata_code, a.icao_code || a.ident, CITY[a.iata_code] ?? a.municipality, a.name.replace(/ (International )?Airport$/i, ''), a.iso_country, lat, lon, zone(tzlookup(lat, lon))]
+    return [a.iata_code, a.icao_code || a.ident, CITY[a.iata_code] ?? a.municipality, a.name.replace(/ (International )?Airport$/i, ''), a.iso_country, lat, lon, zone(zoneOf(a.iata_code, a.iso_country, lat, lon))]
   })
 if (list.length < 3500) throw new Error(`Only ${list.length} airports, has the source changed?`)
 await writeFile(new URL('../src/data/airports.json', import.meta.url), JSON.stringify({ zones, list }))

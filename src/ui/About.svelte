@@ -1,5 +1,4 @@
 <script lang="ts">
-  import north from '../engine/data/diyanet-north.json'
   import { MIN } from '../engine/sun'
   import { flight } from '../flight/store.svelte'
   import { lang, span, t } from '../text/index.svelte'
@@ -8,7 +7,7 @@
 
   const R = $derived(t().relig)
   let asking = $state(false)
-  let status = $state('')
+  let status = $state<'refreshed' | 'refreshFailed' | null>(null)
   const s = $derived(flight.saved)
 
   async function saveImage() {
@@ -25,24 +24,24 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   }
   async function refresh() {
-    status = ''
-    status = (await flight.refresh()) ? t().refreshed : t().refreshFailed
+    status = null
+    status = (await flight.refresh()) ? 'refreshed' : 'refreshFailed'
   }
 </script>
 
 {#if s}
   <section class="card">
     <div class="small soft">
-      <p>{s.route.kind === 'track' ? t().routeTrack(s.route.flown ?? '') : t().routeDirect}</p>
+      <p>{s.route.kind === 'track' ? (s.route.sameFlight ? t().routeTrack : t().routeOther)(s.route.flown ?? '') : s.route.unchecked ? t().routeUnchecked : t().routeDirect}</p>
       <p>{t().savedAgo(span(Math.max(MIN, flight.now - s.savedAt)))}</p>
-      {#if status}<p role="status">{status}</p>{/if}
+      {#if status}<p role="status">{t()[status]}</p>{/if}
     </div>
     <div class="row">
       <button class="btn" onclick={saveImage}>{t().image}</button>
       {#if !s.fix && flight.now < flight.path!.start}<button class="btn" onclick={refresh}>{t().refresh}</button>{/if}
       {#if asking}
         <span>{t().confirmRemove}</span>
-        <button class="btn" onclick={() => flight.remove()}>{t().yes}</button>
+        <button class="btn" onclick={() => { asking = false; status = null; flight.remove() }}>{t().yes}</button>
         <button class="btn" onclick={() => (asking = false)}>{t().no}</button>
       {:else}<button class="btn" onclick={() => (asking = true)}>{t().remove}</button>{/if}
     </div>
@@ -53,9 +52,9 @@
   <summary>{t().about}</summary>
   <div>
     <p>{R.disclaimer}</p>
-    <p>{t().aboutTimes} {R.ownEstimate}</p>
+    <p>{t().aboutTimes} {R.ownEstimate} {R.ownAsr}</p>
     <ul>{#each sources as x}<li><a href={x.url} target="_blank" rel="noreferrer">{x[lang.code]}</a></li>{/each}</ul>
-    <p class="small soft">{t().credits} ({north.year})</p>
+    <p class="small soft">{t().credits} {t().trackCredit} <a href="https://adsb.lol" target="_blank" rel="noreferrer">adsb.lol</a>, <a href="http://opendatacommons.org/licenses/odbl/1.0/" target="_blank" rel="noreferrer">Open Database License</a>. <a href="{import.meta.env.BASE_URL}licences.txt" target="_blank">{t().licences}</a>.</p>
   </div>
 </details>
 

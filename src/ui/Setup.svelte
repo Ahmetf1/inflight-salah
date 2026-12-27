@@ -15,33 +15,43 @@
   let depart = $state('')
   let arrive = $state('')
   let busy = $state<'find' | 'save' | null>(null)
-  let message = $state('')
-  let error = $state('')
+  let message = $state<'notFound' | 'lookupFailed' | null>(null)
+  let error = $state<'chooseBoth' | 'sameAirport' | 'chooseTime' | null>(null)
+  // Airports that came from a flight number, so the next lookup may replace them.
+  let lookedUp = $state(false)
+
+  function fill(a: Airport, b: Airport) {
+    [from, to] = [a, b]
+    lookedUp = true
+    stops = []
+  }
 
   async function find(e: SubmitEvent) {
     e.preventDefault()
     if (!number.trim()) return
     busy = 'find'
-    message = ''
+    message = null
     stops = []
+    if (lookedUp) from = to = null
+    lookedUp = false
     callsign = undefined
     try {
       const found = await findFlight(number)
-      if (!found) message = t().notFound
+      if (!found) message = 'notFound'
       else {
         callsign = found.callsign
-        if (found.stops.length === 2) [from, to] = found.stops
+        if (found.stops.length === 2) fill(found.stops[0], found.stops[1])
         else stops = found.stops
       }
     } catch {
-      message = t().lookupFailed
+      message = 'lookupFailed'
     }
     busy = null
   }
 
   async function save(e: SubmitEvent) {
     e.preventDefault()
-    error = !from || !to ? t().chooseBoth : from.iata === to.iata ? t().sameAirport : !date || !depart ? t().chooseTime : ''
+    error = !from || !to ? 'chooseBoth' : from.iata === to.iata ? 'sameAirport' : !date || !depart ? 'chooseTime' : null
     if (error || !from || !to) return
     busy = 'save'
     await flight.create({ from, to, date, depart, arrive: arrive || undefined, callsign })
@@ -61,7 +71,7 @@
         <input bind:value={number} placeholder="TK 1" autocapitalize="characters" autocomplete="off" spellcheck="false" />
       </label>
       <button class="btn" disabled={busy !== null || !number.trim()}>{busy === 'find' ? t().finding : t().find}</button>
-      <p class="small soft" role="status">{message || t().flightHint}</p>
+      <p class="small soft" role="status">{t()[message ?? 'flightHint']}</p>
     </form>
 
     {#if stops.length > 2}
@@ -69,7 +79,7 @@
         <p>{t().manyStops}</p>
         <div class="row">
           {#each stops.slice(1) as stop, i}
-            <button class="btn" onclick={() => { from = stops[i]; to = stop; stops = [] }}>{stops[i].iata} → {stop.iata}</button>
+            <button class="btn" onclick={() => fill(stops[i], stop)}>{stops[i].iata} → {stop.iata}</button>
           {/each}
         </div>
       </div>
@@ -82,7 +92,7 @@
       <label class="field"><span>{t().depart}</span><input type="time" bind:value={depart} /></label>
       <label class="field"><span>{t().arrive}</span><input type="time" bind:value={arrive} aria-describedby="arrive-hint" /></label>
       <p class="small soft wide" id="arrive-hint">{t().arriveHint}</p>
-      {#if error}<p class="error wide" role="alert">{error}</p>{/if}
+      {#if error}<p class="error wide" role="alert">{t()[error]}</p>{/if}
       <button class="btn main wide" disabled={busy !== null}>{busy === 'save' ? t().saving : t().save}</button>
     </form>
   </section>

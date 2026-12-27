@@ -6,25 +6,33 @@ export const religious = {
   en: {
     begun: 'Its time has begun at the place below you.',
     none: 'No prayer time is in at the place below you.',
-    sunHasSet: 'The sun has set at the place below you. Maghrib begins shortly.',
+    sunHasSet: 'The sun has set at the place below you.',
+    sunMayBeUp: 'Diyanet sets Maghrib here by estimate, because the day is so long. The sun may still be up.',
+    maghribSoon: 'Maghrib begins shortly.',
+    maghribNotYet: 'Maghrib has not begun.',
     asrEnded: 'Asr has ended.',
     maghribNote:
-      'You may still see the sun from the plane. Times here are for the ground below you, following Diyanet. Some scholars say to wait until you no longer see it.',
-    returned: 'This prayer time has come round again because you are flying with the sun. If you have already prayed it, most scholars we found say not to repeat it. Some say to repeat it.',
+      'You may still see the sun from the plane. Times here are for the ground below you, following Diyanet. Some scholars say a fasting passenger should not break the fast until they no longer see it.',
+    returned: 'This is the same prayer as before. Its time has come round again because of your route. If you have already prayed it, scholars differ on whether to repeat it.',
     estimated: 'Estimated: the usual sign does not occur here today, or Diyanet sets this time by estimate.',
     ownEstimate: 'South of the equator, where twilight does not end, the Fajr and Isha estimate is ours and not Diyanet’s.',
+    ownAsr: 'So is the Asr estimate near the North Pole in summer.',
     disclaimer: 'This is information, not a fatwa.',
   },
   tr: {
     begun: 'Altınızdaki yerde vakti girdi.',
     none: 'Altınızdaki yerde şu an bir namaz vakti yok.',
-    sunHasSet: 'Altınızdaki yerde güneş battı. Akşam vakti birazdan giriyor.',
+    sunHasSet: 'Altınızdaki yerde güneş battı.',
+    sunMayBeUp: 'Gündüz çok uzun olduğu için Diyanet burada akşam vaktini takdir ederek belirliyor. Güneş hâlâ batmamış olabilir.',
+    maghribSoon: 'Akşam vakti birazdan giriyor.',
+    maghribNotYet: 'Akşam vakti henüz girmedi.',
     asrEnded: 'İkindi vakti çıktı.',
     maghribNote:
-      'Uçaktan güneşi hâlâ görebilirsiniz. Buradaki vakitler, Diyanet’e uygun olarak altınızdaki yer içindir. Bazı âlimler, güneş görünmez olana kadar beklemek gerektiğini söyler.',
-    returned: 'Güneşle aynı yönde uçtuğunuz için bu vakit yeniden girdi. Bu namazı kıldıysanız, ulaştığımız görüşlerin çoğu tekrar kılınmayacağını söyler. Tekrar kılınacağını söyleyenler de vardır.',
+      'Uçaktan güneşi hâlâ görebilirsiniz. Buradaki vakitler, Diyanet’e uygun olarak altınızdaki yer içindir. Bazı âlimler, oruçlu yolcunun güneşi gördüğü sürece iftar etmemesi gerektiğini söyler.',
+    returned: 'Bu, daha önceki namazın aynısı. Rotanız nedeniyle vakti yeniden girdi. Bu namazı kıldıysanız, tekrar kılınıp kılınmayacağı konusunda âlimler farklı görüştedir.',
     estimated: 'Takdirî: Bu vaktin alameti bugün burada oluşmuyor ya da Diyanet bu vakti takdir ederek belirliyor.',
     ownEstimate: 'Ekvatorun güneyinde, alacakaranlığın bitmediği yerlerdeki imsak ve yatsı takdiri Diyanet’e değil bize aittir.',
+    ownAsr: 'Yazın Kuzey Kutbu yakınındaki ikindi takdiri de bize aittir.',
     disclaimer: 'Bu bir bilgilendirmedir, fetva değildir.',
   },
 }
@@ -32,5 +40,6 @@ export const religious = {
 export const sources = [
   { en: 'Diyanet: prayer times on a flight (booklet, p. 25)', tr: 'Diyanet: Seyahatte İbadet, s. 25', url: 'https://dijital.diyanet.gov.tr/File/Download?path=398_1.pdf&id=398' },
   { en: 'Diyanet: iftar on a plane', tr: 'Diyanet: Uçakta iftar', url: 'https://kurul.diyanet.gov.tr/tr/fetva/ucakla-seyahat-eden-oruclu-kisi-iftarini-nereye-gore-yapar/0193c42d-7312-7180-1d53-c20ce22230e7' },
-  { en: 'Dar al-Ifta Egypt: waiting until the sun is out of sight', tr: 'Mısır Dârü’l-İftâ: Güneş gözden kaybolana kadar beklemek', url: 'https://www.dar-alifta.org/ar/fatwa/details/12668' },
+  { en: 'Dar al-Ifta Egypt: iftar on a plane, waiting until the sun is out of sight', tr: 'Mısır Dârü’l-İftâ: Uçakta iftar, güneş gözden kaybolana kadar beklemek', url: 'https://www.dar-alifta.org/ar/fatwa/details/12668' },
+  { en: 'IslamQA: a prayer already performed is not repeated when its time returns', tr: 'IslamQA: Kılınmış namaz, vakti yeniden girince tekrarlanmaz (Arapça)', url: 'https://islamqa.info/ar/answers/338860' },
 ]

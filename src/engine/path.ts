@@ -7,6 +7,12 @@ export interface Route {
   points: { f: number; lat: number; lon: number }[]
   /** Date the track was flown, for `track` routes. */
   flown?: string
+  /** The track belongs to the passenger's own flight number, not just to the same two airports. */
+  sameFlight?: boolean
+  /** The search for a track failed, so there may be one. */
+  unchecked?: boolean
+  /** Share of the route already flown when the destination changed. */
+  divertedAt?: number
 }
 
 /** Something that tells us where the plane really is. */
@@ -24,6 +30,8 @@ export interface Plan {
   from: LatLon
   to: LatLon
   takeoff: number
+  /** The passenger told us the real take-off time. */
+  confirmed?: boolean
   minutes: number
   route: Route
   fix?: Fix
@@ -36,15 +44,22 @@ export interface Path {
   points: LatLon[]
   /** Index the position was last confirmed at, or 0. */
   known: number
-  /** Typical position error in km, at its largest. */
+  /** Typical position error in km between two known points, at its largest. */
   errorKm: number
+  /** Minutes the plane may gain or lose for every minute flown since `slipFrom`. */
+  slip: number
+  slipFrom: number
 }
 
 // Mid-flight position error as a share of the distance, set between the middle and the worst fifth of
 // 739 Turkish flights on 25 December 2026: real flights against the shortest path (5 to 12%), and
 // against another flight on the same route that day (2 to 5%).
-const ERROR_SHARE = { track: 0.035, direct: 0.07 }
+const ERROR_SHARE = { track: 0.04, direct: 0.08 }
 const ERROR_LEAST_KM = 40
+// Flights also run early or late as a whole, so the error does not vanish at the expected landing.
+const SLIP = { track: 0.045, direct: 0.065 }
+const SLIP_TIMED = 0.015
+const KM_PER_MINUTE = 14
 
 export function directRoute(from: LatLon, to: LatLon): Route {
   const n = 120
@@ -86,31 +101,43 @@ export function routeAt(route: Route, f: number): LatLon {
 
 export function buildPath(plan: Plan): Path {
   const { route, takeoff, minutes, fix } = plan
+  const slip = SLIP[route.kind]
   const base = Math.max(ERROR_LEAST_KM, ERROR_SHARE[route.kind] * distanceKm(plan.from, plan.to))
   if (!fix || fix.utc <= takeoff) {
     const n = Math.max(1, Math.round(minutes))
     const points = Array.from({ length: n + 1 }, (_, i) => routeAt(route, i / n))
-    return { start: takeoff, landing: takeoff + n * MIN, points, known: 0, errorKm: base }
+    return { start: takeoff, landing: takeoff + n * MIN, points, known: 0, errorKm: base, slip, slipFrom: 0 }
   }
 
   // Find how far along the route the plane is, then carry its offset from the route forward,
   // fading to nothing at the destination.
   const flown = Math.max(1, Math.round((fix.utc - takeoff) / MIN))
   let f0: number
+  let least = 1
   let off: Vec = [0, 0, 0]
+  // After a change of destination the route may pass the same place twice, so look only at the new part.
+  const from = route.divertedAt ?? 0
   if (fix.at) {
-    f0 = 0
+    f0 = from
     let best = Infinity
     for (let i = 0; i <= 400; i++) {
-      const d = distanceKm(routeAt(route, i / 400), fix.at)
-      if (d < best) [best, f0] = [d, i / 400]
+      const f = from + ((1 - from) * i) / 400
+      const d = distanceKm(routeAt(route, f), fix.at)
+      if (d < best) [best, f0] = [d, f]
     }
+    // Today's approach can come from another side, where the nearest point of the route is the airport itself.
+    const km = distanceKm(fix.at, plan.to)
+    if (km > 20) least = km / KM_PER_MINUTE + 5
     const [r, p] = [toVec(routeAt(route, f0)), toVec(fix.at)]
     off = [p[0] - r[0], p[1] - r[1], p[2] - r[2]]
   } else {
-    f0 = Math.max(0, 1 - (fix.remaining ?? 0) / minutes)
+    const remaining = fix.remaining ?? 0
+    const since = Math.max(0, flown - from * minutes)
+    const byClock = from + ((1 - from) * since) / Math.max(1, since + remaining)
+    // Without a confirmed take-off the plane may have left late, so meet the planned length halfway.
+    f0 = plan.confirmed ? byClock : (byClock + Math.max(from, 1 - remaining / minutes)) / 2
   }
-  const left = Math.max(1, Math.round(fix.remaining ?? (1 - f0) * minutes))
+  const left = Math.max(1, Math.round(fix.remaining ?? Math.max(least, (1 - f0) * minutes)))
   const place = (f: number, w: number): LatLon => {
     const r = toVec(routeAt(route, f))
     return fromVec([r[0] + off[0] * w, r[1] + off[1] * w, r[2] + off[2] * w])
@@ -122,8 +149,11 @@ export function buildPath(plan: Plan): Path {
     start: takeoff,
     landing: takeoff + (flown + left) * MIN,
     points,
-    known: flown,
-    errorKm: base * Math.min(1, Math.sqrt(left / Math.max(60, minutes))) * (fix.at ? 1 : 1.2),
+    // The time left says when the plane lands, but not how far to the side of the route it is.
+    known: fix.at ? flown : 0,
+    errorKm: fix.at ? base * Math.min(1, Math.sqrt(left / Math.max(60, minutes))) : base,
+    slip: fix.at ? slip : SLIP_TIMED,
+    slipFrom: flown,
   }
 }
 
@@ -142,26 +172,42 @@ export function trackAt(path: Path, utc: number): number {
   return bearing(path.points[a], path.points[b])
 }
 
-/** Expected position error in km at a moment: none where the position is known, largest between. */
-export function errorAt(path: Path, utc: number): number {
-  const i = (utc - path.start) / MIN
+const BASE_KM = 20
+
+/** Error in km from not knowing the exact route: none where the position is known, largest between. */
+function routeError(path: Path, i: number): number {
   const end = path.points.length - 1
   const from = i < path.known ? 0 : path.known
   const to = i < path.known ? path.known : end
-  if (to <= from) return 20
-  const u = Math.max(0, Math.min(1, (i - from) / (to - from)))
-  return 20 + path.errorKm * Math.sin(Math.PI * u)
+  if (to <= from) return 0
+  return path.errorKm * Math.sin(Math.PI * Math.max(0, Math.min(1, (i - from) / (to - from))))
 }
 
-/** The same flight with the plane ahead or behind, or to one side, by the expected error. */
+/** Minutes the plane may be ahead of or behind the expected position. */
+const lag = (path: Path, i: number) => Math.max(routeError(path, i) / KM_PER_MINUTE, path.slip * Math.max(0, i - path.slipFrom))
+
+/** Expected position error in km at a moment. */
+export function errorAt(path: Path, utc: number): number {
+  const i = clampIndex(path, (utc - path.start) / MIN)
+  return BASE_KM + Math.max(routeError(path, i), lag(path, i) * KM_PER_MINUTE)
+}
+
+/** The same flight running ahead or behind (`along`), or off to one side (`across`), by the expected error. */
 export function variant(path: Path, along: number, across: number): Path {
+  if (along) {
+    const points: LatLon[] = []
+    for (let i = 0; ; i++) {
+      const x = i + along * lag(path, i)
+      points.push(positionAt(path, path.start + x * MIN))
+      if (x >= path.points.length - 1) break
+    }
+    return { ...path, points, landing: path.start + Math.max(1, points.length - 1) * MIN }
+  }
   const points = path.points.map((_, i) => {
     const t = path.start + i * MIN
     const p = positionAt(path, t)
-    const dir = trackAt(path, t)
-    const km = errorAt(path, t) - 20
-    if (km < 1) return p
-    return move(p, dir + (along ? (along > 0 ? 0 : 180) : across > 0 ? 90 : -90), km)
+    const km = routeError(path, i)
+    return km < 1 ? p : move(p, trackAt(path, t) + (across > 0 ? 90 : -90), km)
   })
   return { ...path, points }
 }

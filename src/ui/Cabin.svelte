@@ -37,7 +37,7 @@
         <p>{t().oClock(clockHour(q.relative))}</p>
         <p class="soft small">{t().qiblaFrom}. {t().give(q.spread)}.</p>
       {/if}
-      {#if sun}<p class="soft small">{t().sunAt(words(sun.relative))}</p>{/if}
+      {#if sun && !(flight.live && flight.overdue)}<p class="soft small">{t().sunAt(words(sun.relative))}</p>{/if}
     </div>
   </div>
 </section>

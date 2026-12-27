@@ -1,10 +1,10 @@
 import { buildPath, errorAt, positionAt, trackAt, type Path } from '../engine/path'
 import { clockHour, qiblaFrom, type Qibla } from '../engine/qibla'
 import { MIN, RAD } from '../engine/sun'
-import { isPrayer, timeline } from '../engine/timeline'
+import { isPrayer, timeline, type Segment } from '../engine/timeline'
 import { utcToLocal } from '../flight/clock'
 import { flight } from '../flight/store.svelte'
-import { city, t } from '../text/index.svelte'
+import { city, segmentName, t } from '../text/index.svelte'
 import { phaseColor, planeShape } from './colors'
 
 const LATE = [0, 30, 60, 90]
@@ -32,8 +32,9 @@ export async function backupImage(): Promise<Blob | null> {
   const { saved: s, from, to } = flight
   if (!s || !from || !to) return null
   const base = s.takeoff ?? s.planned
-  const columns = (s.takeoff ? [0] : LATE).map((late) => {
-    const path = buildPath({ from: from.at, to: to.at, takeoff: base + late * MIN, minutes: s.minutes, route: s.route })
+  // A corrected position beats any plan, so the image then shows the same path as the screen.
+  const columns = (s.takeoff || s.fix ? [0] : LATE).map((late) => {
+    const path = s.fix ? flight.path! : buildPath({ from: from.at, to: to.at, takeoff: base + late * MIN, minutes: s.minutes, route: s.route })
     return { late, path, segments: timeline(path).filter((x) => isPrayer(x.phase)) }
   })
 
@@ -59,8 +60,15 @@ export async function backupImage(): Promise<Blob | null> {
 
   font(14)
   const note: string[] = ['']
-  const hasMaghrib = columns.some((c) => c.segments.some((x) => x.phase === 'maghrib'))
-  for (const word of `${hasMaghrib ? `${t().phase.maghrib}: ${t().relig.maghribNote} ` : ''}${t().relig.disclaimer}`.split(' ')) {
+  const has = (test: (x: Segment) => boolean) => columns.some((c) => c.segments.some(test))
+  const R = t().relig
+  const notes = [
+    has((x) => x.phase === 'maghrib') && `${t().phase.maghrib}: ${R.maghribNote}`,
+    has((x) => x.nth > 0) && `“${t().again}”: ${R.returned}`,
+    has((x) => x.estimated) && (columns.some((c) => c.segments.some((x) => x.estimated && x.at[0] < 0)) ? R.ownEstimate : R.estimated),
+    R.disclaimer,
+  ]
+  for (const word of notes.filter(Boolean).join(' ').split(' ')) {
     const longer = `${note.at(-1)} ${word}`.trim()
     if (g.measureText(longer).width > W - EDGE * 2) note.push(word)
     else note[note.length - 1] = longer
@@ -81,18 +89,21 @@ export async function backupImage(): Promise<Blob | null> {
   columns.forEach((c, i) => {
     const x = EDGE + i * COLUMN
     font(17, 650)
-    text(s.takeoff ? t().takeoff : c.late ? t().late(c.late) : t().onTime, x, 146)
+    text(s.fix ? t().corrected(at(s.fix.utc)) : s.takeoff ? t().takeoff : c.late ? t().late(c.late) : t().onTime, x, 146)
     font(16)
-    text(`${from.iata} ${at(c.path.start)}`, x, 170, SOFT)
+    text(`${from.iata} ${at(c.path.start)} – ${at(c.path.landing)} ${to.iata}`, x, 170, SOFT)
     c.segments.forEach((seg, r) => {
       const y = 214 + r * ROW
       g.fillStyle = phaseColor[seg.phase]
       g.fillRect(x, y - 15, 5, 80)
       font(20, 650)
-      text(t().phase[seg.phase], x + 16, y)
+      text(`${segmentName(seg)}${seg.nth ? `, ${t().again}` : ''}${seg.estimated ? ` (${t().estimated})` : ''}`, x + 16, y, TEXT, COLUMN - 28)
       font(16)
-      text(`${at(seg.start)} – ${at(seg.end)}`, x + 16, y + 22)
-      text(`${after(seg.start - c.path.start)} – ${after(seg.end - c.path.start)}`, x + 16, y + 43, SOFT)
+      // Take-off and landing are not when the prayer time itself begins or ends.
+      const begins = seg.start <= c.path.start ? t().atTakeoff : at(seg.start)
+      const lasts = seg.end >= c.path.landing
+      text(lasts ? `${begins} (${after(seg.start - c.path.start)})` : `${begins} – ${at(seg.end)}`, x + 16, y + 22, TEXT, COLUMN - 28)
+      text(lasts ? t().lastsToLanding : `${after(seg.start - c.path.start)} – ${after(seg.end - c.path.start)}`, x + 16, y + 43, SOFT, COLUMN - 28)
       text(qiblaDuring(c.path, seg.start, seg.end), x + 16, y + 64, QIBLA, COLUMN - 28)
     })
   })

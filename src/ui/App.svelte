@@ -38,7 +38,7 @@
       <h1>{city(flight.from!)} <span aria-hidden="true">→</span> {city(flight.to!)}</h1>
       {#if askFirst}<Takeoff />{/if}
       <NowCard />
-      <Cabin />
+      {#if !flight.over}<Cabin />{/if}
       <Timeline />
       {#if canAsk && !askFirst}<Takeoff />{/if}
       <Position />

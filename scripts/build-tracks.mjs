@@ -8,8 +8,15 @@ import { gunzipSync } from 'node:zlib'
 
 const AIRLINES = ['THY', 'TKJ', 'PGT'] // Turkish Airlines, AJet, Pegasus
 const HEX = [[0x4b8000, 0x4bffff]] // aircraft registered in Türkiye
-const MIN_MINUTES = 90
-const KEEP_PER_ROUTE = 6
+const MIN_MINUTES = 35
+// Keep the newest flight for each two hours of the day, so early passengers get an early flight's track.
+const SLOT_HOURS = 2
+const MAX_AGE_DAYS = 45
+// A real flight covers a gap in coverage at cruise speed. A slower gap this long hides a landing.
+const GAP_SECONDS = 45 * 60
+const GAP_KMH = 450
+// Faster than any airliner with a tailwind, so one of the two positions is false.
+const TOO_FAST_KMH = 1280
 
 const out = new URL('../public/tracks/', import.meta.url)
 const openFile = new URL('../.cache/tracks-open.json', import.meta.url)
@@ -91,6 +98,7 @@ const wanted = (name) => {
 let open = {}
 try { open = JSON.parse(await readFile(openFile)) } catch {}
 const flights = []
+const rejected = { falsePosition: 0, tooLong: 0 }
 
 function finish(f) {
   const [a, b] = [f.pts[0], f.pts.at(-1)]
@@ -105,6 +113,14 @@ function finish(f) {
     const next = f.pts[i + 1]
     if (p[0] - keep.at(-1)[0] >= 600 || (next && next[0] - p[0] > 600) || !next) keep.push(p)
   })
+  const kmh = (p, q) => km(p[1], p[2], q[1], q[2]) / ((q[0] - p[0]) / 3600)
+  for (let i = 0; i < keep.length; i++)
+    for (let j = i + 1; j < keep.length; j++)
+      if (keep[j][0] - keep[i][0] >= 300) {
+        if (kmh(keep[i], keep[j]) > TOO_FAST_KMH) return void rejected.falsePosition++
+        break
+      }
+  if (minutes > 1.6 * ((km(a[1], a[2], b[1], b[2]) * 1.04) / 800 * 60 + 25)) return void rejected.tooLong++
   const start = new Date(a[0] * 1000).toISOString()
   flights.push({
     callsign: f.callsign, from, to, date: start.slice(0, 10), takeoff: start.slice(11, 16), minutes: Math.round(minutes),
@@ -126,9 +142,13 @@ function follow(hex, data, carriedOver) {
     }
     if (typeof alt !== 'number') continue
     const last = f?.pts.at(-1)
-    if (last && time - last[0] > 7 * 3600) f = null
+    const silent = last ? time - last[0] : 0
+    if (silent > 7 * 3600 || (silent > GAP_SECONDS && km(last[1], last[2], lat, lon) / (silent / 3600) < GAP_KMH)) {
+      if (last[3] < 9000) finish(f)
+      f = null
+    }
     // A long silence that starts and ends low is a landing and a new take-off out of coverage.
-    else if (last && time - last[0] > 1200 && alt < 9000 && last[3] < 9000) {
+    else if (silent > 1200 && alt < 9000 && last[3] < 9000) {
       finish(f)
       f = null
     }
@@ -173,9 +193,16 @@ for (const [route, fresh] of byRoute) {
   try { old = JSON.parse(await readFile(file)).flights } catch {}
   const all = [...fresh, ...old.filter((o) => !fresh.some((f) => f.callsign === o.callsign && f.date === o.date))]
     .sort((a, b) => `${b.date}${b.takeoff}`.localeCompare(`${a.date}${a.takeoff}`))
-  await writeFile(file, JSON.stringify({ source: 'adsb.lol, ODbL 1.0', flights: all.slice(0, KEEP_PER_ROUTE) }))
+  const oldest = new Date(Date.parse(all[0].date) - MAX_AGE_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const slots = new Set()
+  const kept = all.filter((f) => {
+    const slot = Math.floor(+f.takeoff.slice(0, 2) / SLOT_HOURS)
+    return f.date >= oldest && !slots.has(slot) && slots.add(slot)
+  })
+  await writeFile(file, JSON.stringify({ source: 'https://adsb.lol, Open Database License 1.0, http://opendatacommons.org/licenses/odbl/1.0/', flights: kept }))
 }
 await writeFile(openFile, JSON.stringify(open))
 const files = (await readdir(out)).filter((f) => /^[A-Z]{3}-[A-Z]{3}\.json$/.test(f))
 await writeFile(new URL('index.json', out), JSON.stringify({ updated: days.at(-1), routes: files.map((f) => f.slice(0, 7)) }))
+console.log(`Rejected: ${rejected.falsePosition} with a false position, ${rejected.tooLong} too long for the distance`)
 console.log(`${byRoute.size} routes updated, ${files.length} in total`)

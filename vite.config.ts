@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     svelte(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       manifest: {
         name: 'Salah in flight',
         short_name: 'Salah in flight',
@@ -23,9 +23,11 @@ export default defineConfig({
         // Everything except the flight tracks, which are saved with the flight itself.
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
         maximumFileSizeToCacheInBytes: 4_000_000,
-        navigateFallbackDenylist: [/\/tracks\//],
+        navigateFallbackDenylist: [/\/tracks\//, /licences\.txt$/],
+        clientsClaim: true,
       },
     }),
   ],
+  build: { license: { fileName: 'licences.txt' } },
   test: { include: ['tests/**/*.test.ts'] },
 })
