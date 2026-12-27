@@ -26,7 +26,9 @@ bun run check      # types
 |---|---|---|
 | `bun run data:tracks` | daily | Adds the flights of Turkish airlines from adsb.lol for every day since the last run, at most three. Streams about 2.3 GB per day, stores about 2 MB. |
 | `bun run data:diyanet` | daily | Downloads Diyanet's tables again and fails if our calculation no longer matches. |
-| `bun run data:places` | now and then | Airports and airline codes. |
+| `bun run data:places` | now and then | Airports and airline codes. City names and time zones that the sources get wrong are listed in the script. |
+
+`scripts/track-check.mjs` decides which tracks can be real. Tracks saved earlier are checked again on every run.
 
 ## Visitor numbers
 

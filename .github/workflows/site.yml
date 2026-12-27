@@ -27,13 +27,14 @@ jobs:
       - run: bun install --frozen-lockfile
 
       # Tracks build up from day to day, so they live in the cache and not in the repository.
+      # The cache replaces the tracks in the repository. Raise the number in the key to start again from those.
       - uses: actions/cache/restore@v4
         with:
           path: |
             public/tracks
             .cache/tracks-open.json
-          key: tracks-${{ github.run_id }}
-          restore-keys: tracks-
+          key: tracks-2-${{ github.run_id }}
+          restore-keys: tracks-2-
       - name: Collect yesterday's routes
         if: github.event_name != 'push'
         # The archive is sometimes late. The site still works with older routes.
@@ -47,7 +48,7 @@ jobs:
           path: |
             public/tracks
             .cache/tracks-open.json
-          key: tracks-${{ github.run_id }}
+          key: tracks-2-${{ github.run_id }}
 
       # Stops here, and leaves the old site up, if Diyanet's tables no longer match our calculation.
       - name: Compare with Diyanet's current tables

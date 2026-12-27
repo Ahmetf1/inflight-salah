@@ -3,8 +3,9 @@
 //   node scripts/build-tracks.mjs [YYYY-MM-DD ...]   default: every day since the last run, at most three
 // Writes public/tracks/FROM-TO.json. Flights still in the air at midnight are carried to the next day's run
 // through .cache/tracks-open.json.
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
+import { km, problem, withoutSpikes, HIDDEN_STOP_MINUTES, lostMinutes, TOO_FAST_KMH } from './track-check.mjs'
 
 const AIRLINES = ['THY', 'TKJ', 'PGT'] // Turkish Airlines, AJet, Pegasus
 const HEX = [[0x4b8000, 0x4bffff]] // aircraft registered in Türkiye
@@ -15,12 +16,13 @@ const MAX_AGE_DAYS = 45
 // A real flight covers a gap in coverage at cruise speed. A slower gap this long hides a landing.
 const GAP_SECONDS = 45 * 60
 const GAP_KMH = 450
-// Faster than any airliner with a tailwind, so one of the two positions is false.
-const TOO_FAST_KMH = 1280
+// Receivers of false GPS signals often show another place just after take-off or before landing.
+const ENDS_SECONDS = 15 * 60
+const JUMP_KM = 25
 
 const out = new URL('../public/tracks/', import.meta.url)
 const openFile = new URL('../.cache/tracks-open.json', import.meta.url)
-const airports = JSON.parse(await readFile(new URL('../src/data/airports.json', import.meta.url))).list
+const { list: airports, large } = JSON.parse(await readFile(new URL('../src/data/airports.json', import.meta.url)))
 const days = process.argv.slice(2)
 if (!days.length) {
   let updated = ''
@@ -88,20 +90,15 @@ async function* tar(chunks, want) {
   }
 }
 
-const R = Math.PI / 180
-const km = (a, b, c, d) => {
-  const h = Math.sin(((c - a) * R) / 2) ** 2 + Math.cos(a * R) * Math.cos(c * R) * Math.sin(((d - b) * R) / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(h))
-}
+const NEAR_KM = 45
+/** The nearest airport. When the last position is still some way out, a large airport close by is the likelier one. */
 function airportNear(lat, lon) {
-  let best = null
-  let d = 45
-  for (const a of airports) {
-    if (Math.abs(a[5] - lat) > 0.5) continue
-    const x = km(lat, lon, a[5], a[6])
-    if (x < d) [d, best] = [x, a[0]]
-  }
-  return best
+  const near = airports
+    .map((a, i) => ({ code: a[0], large: i < large, d: Math.abs(a[5] - lat) > 0.5 ? Infinity : km(lat, lon, a[5], a[6]) }))
+    .filter((a) => a.d < NEAR_KM)
+    .sort((a, b) => a.d - b.d)
+  if (!near.length || near[0].large || near[0].d < 4) return near[0]?.code ?? null
+  return (near.find((a) => a.large && a.d < near[0].d + 15) ?? near[0]).code
 }
 
 const wanted = (name) => {
@@ -113,12 +110,20 @@ let open = {}
 let done = null
 try { open = JSON.parse(await readFile(openFile)) } catch {}
 const flights = []
-const rejected = { falsePosition: 0, tooLong: 0 }
+const rejected = {}
+const reject = (why) => void (rejected[why] = (rejected[why] ?? 0) + 1)
 
 function finish(f) {
   const [a, b] = [f.pts[0], f.pts.at(-1)]
   const minutes = (b[0] - a[0]) / 60
   if (minutes < MIN_MINUTES || a[3] > 9000 || b[3] > 9000) return
+  const jumps = f.pts.some((p, i) => {
+    const q = f.pts[i + 1]
+    if (!q || (p[0] - a[0] > ENDS_SECONDS && b[0] - q[0] > ENDS_SECONDS)) return false
+    const d = km(p[1], p[2], q[1], q[2])
+    return d > JUMP_KM && d / ((q[0] - p[0]) / 3600) > TOO_FAST_KMH
+  })
+  if (jumps) return reject('false position near an airport')
   const from = airportNear(a[1], a[2])
   const to = airportNear(b[1], b[2])
   if (!from || !to || from === to) return
@@ -128,19 +133,14 @@ function finish(f) {
     const next = f.pts[i + 1]
     if (p[0] - keep.at(-1)[0] >= 600 || (next && next[0] - p[0] > 600) || !next) keep.push(p)
   })
-  const kmh = (p, q) => km(p[1], p[2], q[1], q[2]) / ((q[0] - p[0]) / 3600)
-  for (let i = 0; i < keep.length; i++)
-    for (let j = i + 1; j < keep.length; j++)
-      if (keep[j][0] - keep[i][0] >= 300) {
-        if (kmh(keep[i], keep[j]) > TOO_FAST_KMH) return void rejected.falsePosition++
-        break
-      }
-  if (minutes > 1.6 * ((km(a[1], a[2], b[1], b[2]) * 1.04) / 800 * 60 + 25)) return void rejected.tooLong++
   const start = new Date(a[0] * 1000).toISOString()
-  flights.push({
-    callsign: f.callsign, from, to, date: start.slice(0, 10), takeoff: start.slice(11, 16), minutes: Math.round(minutes),
-    points: keep.map((p) => [+((p[0] - a[0]) / (b[0] - a[0])).toFixed(4), +p[1].toFixed(2), +p[2].toFixed(2)]),
-  })
+  const flight = {
+    callsign: f.callsign, date: start.slice(0, 10), takeoff: start.slice(11, 16), minutes: Math.round(minutes),
+    points: withoutSpikes(keep.map((p) => [+((p[0] - a[0]) / (b[0] - a[0])).toFixed(4), +p[1].toFixed(2), +p[2].toFixed(2)]), minutes),
+  }
+  const why = problem(flight)
+  if (why) return reject(why)
+  flights.push({ from, to, ...flight })
 }
 
 /** Splits one aircraft's day into flights. */
@@ -158,7 +158,8 @@ function follow(hex, data, carriedOver) {
     if (typeof alt !== 'number') continue
     const last = f?.pts.at(-1)
     const silent = last ? time - last[0] : 0
-    if (silent > 7 * 3600 || (silent > GAP_SECONDS && km(last[1], last[2], lat, lon) / (silent / 3600) < GAP_KMH)) {
+    const across = silent > GAP_SECONDS ? km(last[1], last[2], lat, lon) : 0
+    if (silent > 7 * 3600 || (silent > GAP_SECONDS && (across / (silent / 3600) < GAP_KMH || lostMinutes(silent / 60, across) > HIDDEN_STOP_MINUTES))) {
       if (last[3] < 9000) finish(f)
       f = null
     }
@@ -207,6 +208,7 @@ for (const day of days) {
 }
 
 if (!done) process.exit(0)
+const trackFile = (flights) => JSON.stringify({ source: 'https://adsb.lol, Open Database License 1.0, http://opendatacommons.org/licenses/odbl/1.0/', flights })
 await mkdir(out, { recursive: true })
 await mkdir(new URL('../.cache/', import.meta.url), { recursive: true })
 const byRoute = new Map()
@@ -224,10 +226,22 @@ for (const [route, fresh] of byRoute) {
     const slot = Math.floor(+f.takeoff.slice(0, 2) / SLOT_HOURS)
     return f.date >= oldest && !slots.has(slot) && slots.add(slot)
   })
-  await writeFile(file, JSON.stringify({ source: 'https://adsb.lol, Open Database License 1.0, http://opendatacommons.org/licenses/odbl/1.0/', flights: kept }))
+  await writeFile(file, trackFile(kept))
 }
 await writeFile(openFile, JSON.stringify(open))
-const files = (await readdir(out)).filter((f) => /^[A-Z]{3}-[A-Z]{3}\.json$/.test(f))
+
+// The checks may have become stricter since an older flight was saved.
+const files = []
+for (const name of (await readdir(out)).filter((f) => /^[A-Z]{3}-[A-Z]{3}\.json$/.test(f))) {
+  const file = new URL(name, out)
+  const old = JSON.parse(await readFile(file)).flights
+  const good = old.filter((f) => !problem(f))
+  if (good.length) files.push(name)
+  if (good.length === old.length) continue
+  console.log(`${name}: removed ${old.filter((f) => problem(f)).map((f) => `${f.callsign} ${f.date} (${problem(f)})`).join(', ')}`)
+  if (good.length) await writeFile(file, trackFile(good))
+  else await rm(file)
+}
 await writeFile(new URL('index.json', out), JSON.stringify({ updated: done, routes: files.map((f) => f.slice(0, 7)) }))
-console.log(`Rejected: ${rejected.falsePosition} with a false position, ${rejected.tooLong} too long for the distance`)
+console.log('Rejected:', rejected)
 console.log(`${byRoute.size} routes updated, ${files.length} in total`)

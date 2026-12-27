@@ -47,21 +47,23 @@ const CHECK = [
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
 
 class NoAnswer extends Error {}
+class Unreadable extends Error {}
 
 async function page(id) {
   const file = new URL(`${id}.html`, CACHE)
   if (!refresh) {
-    try { return await readFile(file, 'utf8') } catch {}
+    try { return parse(await readFile(file, 'utf8'), id) } catch {}
   }
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(`${BASE}/${id}/x-icin-namaz-vakti`, { signal: AbortSignal.timeout(45_000) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const html = await res.text()
+      const days = parse(html, id)
       await writeFile(file, html)
-      return html
+      return days
     } catch (e) {
-      if (attempt === 3) throw new NoAnswer(`Diyanet ${id}: ${e.message}`)
+      if (attempt === 3) throw e instanceof Unreadable ? e : new NoAnswer(`Diyanet ${id}: ${e.message}`)
       await new Promise((done) => setTimeout(done, attempt * 5000))
     }
   }
@@ -82,38 +84,48 @@ function parse(html, id) {
     if (td.length !== 8) continue
     const [d, month, y] = td[0].split(/\s+/)
     const mo = MONTHS.indexOf(month) + 1
-    if (!mo) throw new Error(`Diyanet ${id}: unknown month "${td[0]}"`)
+    if (!mo) throw new Unreadable(`Diyanet ${id}: unknown month "${td[0]}"`)
     days[`${y}-${String(mo).padStart(2, '0')}-${d.padStart(2, '0')}`] = td.slice(2).map(minutes)
   }
   const n = Object.keys(days).length
-  if (n < 365) throw new Error(`Diyanet ${id}: only ${n} days found, has the page changed?`)
+  if (n < 365) throw new Unreadable(`Diyanet ${id}: only ${n} days found, has the page changed?`)
   return days
 }
 
 async function load(places) {
-  const out = []
+  const [out, failed] = [[], []]
   const queue = [...places]
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let p; (p = queue.shift());) {
       const [id, name, lat, lon] = p
-      out.push({ id, name, lat, lon, days: parse(await page(id), id) })
+      try {
+        out.push({ id, name, lat, lon, days: await page(id) })
+      } catch (e) {
+        failed.push(e)
+        // Diyanet's site is probably down, so leave out the rest. Downloads under way still finish.
+        if (failed.length > 3) queue.length = 0
+      }
     }
   }))
-  return out.sort((a, b) => a.lat - b.lat)
+  return { all: out.sort((a, b) => a.lat - b.lat), failed }
+}
+function keepBundled(why) {
+  // GitHub shows a line that starts like this on the page of the run.
+  console.log(`::warning::${why}. Keeping the bundled tables.`)
+  process.exit(0)
 }
 
 await mkdir(CACHE, { recursive: true })
-const all = await load([...OCEAN, ...NORTH, ...CHECK]).catch((e) => {
-  if (!(e instanceof NoAnswer)) throw e
-  console.warn(`${e.message}. Keeping the bundled tables.`)
-  process.exit(0)
-})
+const { all, failed } = await load([...OCEAN, ...NORTH, ...CHECK])
+// Nothing readable at all means the page itself has changed, and that needs a person.
+if (failed.length && !all.length && failed.every((e) => e instanceof Unreadable)) throw failed[0]
+if (failed.length) keepBundled(failed[0].message)
 // The latest year that every place has in full. Around New Year some pages change before others.
 const daysIn = (y) => (new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1 ? 366 : 365)
 const complete = (p, y) => Object.keys(p.days).filter((d) => d.startsWith(`${y}-`)).length === daysIn(y)
 const years = [...new Set(all.flatMap((p) => Object.keys(p.days).map((d) => +d.slice(0, 4))))].sort()
 const year = years.findLast((y) => all.every((p) => complete(p, y)))
-if (!year) throw new Error(`No year is complete for every place (${years.join(', ')})`)
+if (!year) keepBundled(`No year is complete for every place yet (${years.join(', ')})`)
 for (const p of all) p.days = Object.fromEntries(Object.entries(p.days).filter(([d]) => d.startsWith(`${year}-`)).sort(([a], [b]) => a.localeCompare(b)))
 const dates = Object.keys(all[0].days)
 // The engine's table has 365 days, so it leaves out 29 February.
