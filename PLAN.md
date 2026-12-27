@@ -89,7 +89,7 @@ Checked against a year of Diyanet's published tables:
 |---|---|
 | Sun times, every day | Calculated for the exact date and minute along the route. |
 | Diyanet's method or tables | A scheduled job downloads the tables again, compares them with our calculation and fails loudly if they differ by more than the stated margin. The site shows which year's tables it uses. |
-| The route flown | A daily job collects the latest track. |
+| The route flown | A daily job collects the latest track. The site is published with them every Monday. |
 | A flight saved days ago | Refreshed whenever the site is online. Shows its age and asks for a refresh before boarding. |
 | Late departure | Everything recalculates from the actual take-off time. |
 | Several positions in one flight | Earlier corrections are kept (GPS readings about ten minutes apart), and the path passes through the positions that one plane can have flown through. So the site knows which way the plane has come and counts the days along it. A mistyped position does not fit the others and is left out. The passenger can also undo the last correction, and is asked first when a position is far from the expected one. |

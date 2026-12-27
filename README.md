@@ -43,4 +43,4 @@ bun run build
 netlify deploy --prod --no-build --dir dist
 ```
 
-`.github/workflows/site.yml` runs the first two jobs every day and publishes the result to Netlify. It uses two repository secrets, `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. The job stops working when the token expires. It also publishes every push to `main`.
+`.github/workflows/site.yml` runs the first two jobs every day and publishes the result to Netlify every Monday. Each publish costs 15 of the 300 credits a month in Netlify's free plan, and all sites of the account are paused when they run out. It uses two repository secrets, `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. The job stops working when the token expires. It also publishes every push to `main`.

@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '30 6 * * *' # daily, after adsb.lol publishes the previous day
+    # Routes are collected every day, after adsb.lol publishes the previous day. The site is published on Mondays only,
+    # because each publish costs 15 of the 300 credits a month in Netlify's free plan.
+    - cron: '30 6 * * 0,2-6'
+    - cron: '30 6 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -61,6 +64,7 @@ jobs:
       - run: bun run test
       - run: bun run build
       - name: Publish to Netlify
+        if: github.event_name != 'schedule' || github.event.schedule == '30 6 * * 1'
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
